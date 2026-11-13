@@ -1,6 +1,7 @@
 import { loginAction } from "@/lib/auth";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
+import { LoginSubmitButton } from "@/components/LoginSubmitButton";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { LoginShowcaseBackdrop } from "./LoginShowcaseBackdrop";
 
@@ -13,6 +14,7 @@ export default async function LoginPage({
 }) {
   const params = searchParams ? await searchParams : {};
   const error = params.error === "1";
+  const unavailable = params.error === "unavailable";
   const setupDone = params.setup === "1";
 
   return (
@@ -24,13 +26,20 @@ export default async function LoginPage({
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-600 text-white shadow-[0_18px_40px_-20px_rgba(49,88,212,0.8)]">
             <ShieldCheck size={24} strokeWidth={2} />
           </div>
-          <h1 className="mt-5 text-3xl font-semibold tracking-tight text-white">Connexion</h1>
-          <p className="mt-2 text-sm text-white/70">Gérez, classez et transmettez vos documents en toute sécurité.</p>
+          <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">Gestion des amendes</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">Votre espace de suivi</h1>
+          <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-white/70">Retrouvez vos contraventions, suivez vos dossiers et gérez vos démarches en un seul endroit.</p>
         </div>
 
         {setupDone && (
           <div className="animate-login-fade-in rounded-xl border border-emerald-300/30 bg-emerald-500/10 p-3 text-center text-sm text-emerald-200">
             Votre code d&apos;accès a été créé avec succès. Vous pouvez maintenant vous connecter.
+          </div>
+        )}
+
+        {unavailable && (
+          <div role="alert" className="animate-login-fade-in rounded-xl border border-amber-300/30 bg-amber-500/10 p-3 text-center text-sm text-amber-200">
+            La connexion est temporairement indisponible. Veuillez réessayer dans quelques instants.
           </div>
         )}
 
@@ -52,9 +61,7 @@ export default async function LoginPage({
             <label className="mb-1.5 block text-sm font-medium text-slate-700">Code d&apos;accès ou mot de passe</label>
             <PasswordField name="code" required placeholder="••••••" autoComplete="current-password" />
           </div>
-          <button type="submit" className="btn-primary w-full py-2.5">
-            Se connecter
-          </button>
+          <LoginSubmitButton />
         </form>
 
         <div className="animate-login-fade-in space-y-2 text-center">

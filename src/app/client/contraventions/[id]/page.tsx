@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -27,7 +28,7 @@ export default async function ClientContraventionDetailPage({ params }: { params
   const societe = await requireSociete();
 
   const item = await prisma.contravention.findFirst({
-    where: { id, societe, visibleClient: true },
+    where: { id, ...clientDocumentFilter(societe) },
     include: { vehicule: true, conducteur: true },
   });
   if (!item) notFound();

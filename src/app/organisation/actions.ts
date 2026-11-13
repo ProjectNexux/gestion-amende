@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { redirect, notFound } from "next/navigation";
-import { isAdminSession } from "@/lib/auth";
+import { isAdminSession, getUserId } from "@/lib/auth";
 import { getCurrentOrganizationId, getCurrentOrgRole, logOrganizationActivity } from "@/lib/org-scope";
 import { generateSetupToken, setupTokenExpiryDate } from "@/lib/societe-setup";
 import { sendOrganizationInvitationEmail } from "@/lib/organization-invitation-email";
@@ -51,17 +51,14 @@ export async function updateOrganizationAction(fd: FormData) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type InviteMemberState = { error?: string; ok?: boolean };
+export type InviteMemberState = { error?: string; ok?: boolean; setupUrl?: string; emailSent?: boolean };
 
 export async function inviteOrganizationMemberAction(_prev: InviteMemberState, fd: FormData): Promise<InviteMemberState> {
   const organizationId = await requireManagerRole();
   const email = str(fd, "email")?.toLowerCase();
   const orgRole = str(fd, "orgRole") ?? "admin";
   if (!email || !EMAIL_RE.test(email)) return { error: "Adresse e-mail invalide." };
-  if (!["owner", "admin", "collaborator"].includes(orgRole)) return { error: "Rôle invalide." };
-
-  const existingUser = await prisma.user.findUnique({ where: { email } });
-  if (existingUser) return { error: "Cette adresse e-mail est déjà utilisée par un compte existant." };
+  if (!["admin", "collaborator"].includes(orgRole)) return { error: "Rôle invalide." };
 
   const existingInvite = await prisma.organizationInvitation.findFirst({ where: { organizationId, email, acceptedAt: null } });
   if (existingInvite) {
@@ -85,18 +82,18 @@ export async function inviteOrganizationMemberAction(_prev: InviteMemberState, f
     const msg = e instanceof Error ? e.message : String(e);
     await logOrganizationActivity(organizationId, "invitation_echec", `Échec d'envoi pour ${email} : ${msg}`);
     revalidatePath(PATH);
-    return { error: `Invitation créée, mais l'envoi de l'e-mail a échoué : ${msg}. Vous pouvez la renvoyer.` };
+    return { ok: true, emailSent: false, setupUrl };
   }
 
   await logOrganizationActivity(organizationId, "invitation_envoyee", `Invitation envoyée à ${email} (${orgRole})`);
   revalidatePath(PATH);
-  return { ok: true };
+  return { ok: true, emailSent: true, setupUrl };
 }
 
 export async function resendOrganizationInvitationAction(invitationId: string) {
   const organizationId = await requireManagerRole();
   const invite = await prisma.organizationInvitation.findFirst({ where: { id: invitationId, organizationId } });
-  if (!invite) notFound();
+  if (!invite || invite.acceptedAt) notFound();
 
   const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
   if (!organization) notFound();
@@ -123,9 +120,9 @@ export async function cancelOrganizationInvitationAction(invitationId: string) {
 
 export async function setMemberRoleAction(memberId: string, orgRole: string) {
   const organizationId = await requireManagerRole();
-  if (!["owner", "admin", "collaborator"].includes(orgRole)) return;
+  if (!["admin", "collaborator"].includes(orgRole)) return;
   const member = await prisma.organizationMember.findFirst({ where: { id: memberId, organizationId }, include: { user: true } });
-  if (!member) notFound();
+  if (!member || member.orgRole === "owner" || member.userId === await getUserId()) notFound();
   await prisma.organizationMember.update({ where: { id: memberId }, data: { orgRole } });
   await logOrganizationActivity(organizationId, "role_modifie", `${member.user.prenom} ${member.user.nom} → ${orgRole}`);
   revalidatePath(PATH);
@@ -134,7 +131,7 @@ export async function setMemberRoleAction(memberId: string, orgRole: string) {
 export async function toggleMemberDisabledAction(memberId: string, disabled: boolean) {
   const organizationId = await requireManagerRole();
   const member = await prisma.organizationMember.findFirst({ where: { id: memberId, organizationId }, include: { user: true } });
-  if (!member) notFound();
+  if (!member || member.orgRole === "owner" || member.userId === await getUserId()) notFound();
   await prisma.organizationMember.update({ where: { id: memberId }, data: { disabledAt: disabled ? new Date() : null } });
   await prisma.user.update({ where: { id: member.userId }, data: { isActive: !disabled } });
   await logOrganizationActivity(organizationId, disabled ? "membre_desactive" : "membre_active", `${member.user.prenom} ${member.user.nom}`);

@@ -2,7 +2,6 @@ import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { classifyDocument } from "@/lib/document-classifier";
 import { PDFDocument } from "pdf-lib";
-import { processPendingEmailScans } from "@/lib/email-process";
 
 const ALLOWED_MIMES = new Set([
   "application/pdf",
@@ -184,6 +183,9 @@ async function buildPdfChunks(pdfData: Buffer, ranges: PageRange[], originalName
     const range = ranges[i];
     const index = i + 1;
     const chunk = await PDFDocument.create();
+    // Stable bytes prevent the recent-mail catch-up from importing the same PDF again.
+    chunk.setCreationDate(new Date(0));
+    chunk.setModificationDate(new Date(0));
     const pageIndexes: number[] = [];
 
     for (let p = range.from; p <= range.to; p += 1) {
@@ -290,7 +292,8 @@ export async function processEmailAttachments(opts: {
     const messageKey = `${messageId}${splitPart}-${hash.slice(0, 8)}`;
 
     const existing = await prisma.emailScan.findFirst({
-      where: { OR: [{ fileHash: hash }, { messageId: messageKey }] },
+      where: { OR: [{ fileHash: hash }, { messageId: messageKey }, { societe, fileName: sanitizeFilename(att.filename || "scan"), messageId: { startsWith: `${messageId}${splitPart}-` } }] },
+      select: { id: true },
     });
 
     if (existing) {
@@ -393,26 +396,22 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
       // so deadlocks the connection until the socket timeout fires. So we
       // fully drain the fetch generator into an array first, then issue
       // flag updates afterwards, once the FETCH command has completed.
-      const fetched = [];
-      for await (const msg of client.fetch(
-        { seen: false },
-        { envelope: true, source: true, flags: true }
-      )) {
-        fetched.push(msg);
-      }
-
+      // Bound intake so a large inbox cannot consume the entire cron duration
+      // before OCR gets a chance to process any of the imported courriers.
+      const unseen = await client.search({ seen: false }, { uid: true });
+      let messageUids = unseen ? unseen.slice(0, RECENT_FALLBACK_MAX_MESSAGES) : [];
       let fetchedFromRecentFallback = false;
-      if (fetched.length === 0) {
+      if (messageUids.length === 0) {
         fetchedFromRecentFallback = true;
         const since = new Date(Date.now() - RECENT_LOOKBACK_HOURS * 60 * 60 * 1000);
-        log(`Aucun e-mail non lu, rattrapage des e-mails récents (${RECENT_LOOKBACK_HOURS}h, max ${RECENT_FALLBACK_MAX_MESSAGES})`);
-
-        for await (const msg of client.fetch(
-          { since },
-          { envelope: true, source: true, flags: true }
-        )) {
+        const recent = await client.search({ since }, { uid: true });
+        messageUids = recent ? recent.slice(-RECENT_FALLBACK_MAX_MESSAGES) : [];
+      }
+      const fetched = [];
+      if (messageUids.length > 0) {
+        for await (const msg of client.fetch(messageUids,
+          { envelope: true, source: true, flags: true }, { uid: true })) {
           fetched.push(msg);
-          if (fetched.length >= RECENT_FALLBACK_MAX_MESSAGES) break;
         }
       }
 
@@ -420,6 +419,7 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
         if (!fetchedFromRecentFallback && msg.flags?.has("\\Seen")) continue;
 
         try {
+          const errorsBeforeMessage = errors.length;
           const source = msg.source;
           if (!source) continue;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -451,7 +451,10 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
             errors.push(...result.errors);
           }
 
-          await client.messageFlagsAdd(msg.uid, ["\\Seen"], { uid: true });
+          // Failed imports must remain eligible for the next poll.
+          if (errors.length === errorsBeforeMessage) {
+            await client.messageFlagsAdd(msg.uid, ["\\Seen"], { uid: true });
+          }
         } catch (e) {
           const errMsg = `Message UID ${msg.uid}: ${e instanceof Error ? e.message : String(e)}`;
           logError(errMsg);
@@ -468,9 +471,6 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
   } finally {
     try { await client.logout(); } catch { /* ignore */ }
   }
-
-  const processResult = await processPendingEmailScans();
-  processed += processResult.processed;
 
   log(`Polling terminé: ${processed} document(s) importé(s)`);
   return { processed, errors };

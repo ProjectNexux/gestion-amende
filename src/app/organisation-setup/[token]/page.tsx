@@ -31,10 +31,14 @@ export default async function OrganisationSetupPage({
           </div>
           <h1 className="mt-4 text-2xl font-semibold text-slate-900">Rejoindre {invitation.organization.name}</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Créez votre compte administrateur pour <span className="font-medium text-slate-700">{invitation.email}</span>.
+            Créez votre compte personnel pour <span className="font-medium text-slate-700">{invitation.email}</span>.
           </p>
+          <p className="mt-3 text-sm text-slate-600">Vous rejoignez l’espace partagé de {invitation.organization.name} : les sociétés, dossiers, documents et scans existants sont communs aux membres. Vos modifications seront également visibles par les autres.</p>
         </div>
 
+        {error === "password-used" && (
+          <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-center text-sm text-rose-700">Choisissez un mot de passe différent de celui des autres comptes utilisant cette adresse e-mail.</div>
+        )}
         {error === "name" && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-center text-sm text-rose-700">Prénom et nom sont requis.</div>
         )}
@@ -56,6 +60,7 @@ export default async function OrganisationSetupPage({
               <input name="nom" required className="field" />
             </div>
           </div>
+          <p className="text-xs text-slate-500">Vous pouvez utiliser une adresse e-mail déjà associée à un autre compte. Choisissez un mot de passe propre à ce compte pour retrouver le bon accès à la connexion.</p>
           <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">Mot de passe</label>
             <PasswordField name="password" required minLength={8} placeholder="••••••••" autoComplete="new-password" />

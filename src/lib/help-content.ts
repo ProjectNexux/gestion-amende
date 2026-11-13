@@ -134,7 +134,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     objectif: "Partager un document ou un dossier avec la société cliente concernée, pour qu'elle le retrouve dans son propre portail.",
     etapes: [
       "Depuis « Tous les courriers », « Scans reçus » ou la fiche d'un dossier, cliquez sur le bouton « Transmettre au client ».",
-      "Sélectionnez la « Société destinataire » dans la liste déroulante (la société détectée automatiquement est repérée par la mention « détectée »).",
+      "Cochez une ou plusieurs « Sociétés destinataires » (la société détectée automatiquement est repérée par la mention « détectée »).",
       "Si besoin, ajustez la « Catégorie », le « Titre » et un « Message (facultatif) ».",
       "Cochez les destinataires souhaités dans « Destinataires (utilisateurs actifs) », ou cliquez sur « Sélectionner tous les utilisateurs actifs ».",
       "Laissez cochée l'option « Notifier par e-mail les destinataires sélectionnés » si vous voulez qu'ils reçoivent un e-mail (décochez pour un partage silencieux, visible seulement dans leur portail).",

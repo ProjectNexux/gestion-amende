@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSociete } from "@/lib/auth";
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const { id } = await params;
   const courrier = await prisma.courrier.findFirst({
-    where: { id, societe, visibleClient: true },
+    where: { id, ...clientDocumentFilter(societe) },
     select: { fileName: true, fileMime: true, fileData: true },
   });
   if (!courrier) {

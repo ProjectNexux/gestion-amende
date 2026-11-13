@@ -1,0 +1,20 @@
+node_modules
+.next
+out
+build
+dist
+.env.local
+.env
+*.log
+prisma/dev.db*
+prisma/migrations
+*.traineddata
+!public/tessdata/*.traineddata
+test-amende.png
+
+.vercel
+.env*
+.vscode/
+
+# Local document artifacts are not part of the application.
+output/

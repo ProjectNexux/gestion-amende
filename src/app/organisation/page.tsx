@@ -56,6 +56,14 @@ export default async function OrganisationPage() {
         </div>
       </div>
 
+      {canManage && (
+        <section id="donner-acces" className="rounded-2xl border border-brand-200 bg-white p-6 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900"><UserPlus size={20} className="text-brand-600" /> Donner accès à l’application</h2>
+          <p className="mt-2 mb-4 text-sm text-slate-600">Invitez la personne de votre choix dans votre organisation. Vous travaillez ensemble sur les mêmes dossiers : chacun voit les ajouts et modifications des autres, avec son propre compte et son propre mot de passe.</p>
+          <InviteMemberForm />
+        </section>
+      )}
+
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Building2 size={16} className="text-brand-600" /> Informations</h2>
         {canManage ? (
@@ -121,14 +129,14 @@ export default async function OrganisationPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={m.disabledAt ? "neutral" : "success"}>{m.disabledAt ? "Désactivé" : "Actif"}</Badge>
-                {canManage && m.orgRole !== "owner" ? (
+                {canManage && m.orgRole !== "owner" && m.userId !== myUserId ? (
                   <ActionForm action={setMemberRoleAction.bind(null, m.id, m.orgRole === "admin" ? "collaborator" : "admin")}>
                     <button type="submit" className="btn-secondary text-xs">{ROLE_LABELS[m.orgRole]}</button>
                   </ActionForm>
                 ) : (
                   <Badge tone="info">{ROLE_LABELS[m.orgRole]}</Badge>
                 )}
-                {canManage && m.orgRole !== "owner" && (
+                {canManage && m.orgRole !== "owner" && m.userId !== myUserId && (
                   <ActionForm action={toggleMemberDisabledAction.bind(null, m.id, !m.disabledAt)}>
                     <button type="submit" className="btn-secondary text-xs">{m.disabledAt ? "Activer" : "Désactiver"}</button>
                   </ActionForm>
@@ -143,7 +151,7 @@ export default async function OrganisationPage() {
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Invitations en attente</h3>
             {invitations.map((inv) => (
               <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                <span>{inv.email} <span className="text-xs text-slate-400">({ROLE_LABELS[inv.orgRole]})</span></span>
+                <span>{inv.email} <span className="text-xs text-slate-400">({ROLE_LABELS[inv.orgRole]}) — {inv.expiresAt.getTime() < Date.now() ? "Expirée" : `Valable jusqu’au ${inv.expiresAt.toLocaleDateString("fr-FR")}`}</span></span>
                 {canManage && (
                   <div className="flex gap-2">
                     <ActionForm action={resendOrganizationInvitationAction.bind(null, inv.id)}>
@@ -156,13 +164,6 @@ export default async function OrganisationPage() {
                 )}
               </div>
             ))}
-          </div>
-        )}
-
-        {canManage && (
-          <div className="mt-4 border-t border-slate-100 pt-4">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><UserPlus size={13} /> Inviter un administrateur</h3>
-            <InviteMemberForm />
           </div>
         )}
       </div>

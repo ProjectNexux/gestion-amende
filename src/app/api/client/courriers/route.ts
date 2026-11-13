@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import { NextResponse } from "next/server";
 import { requireSociete } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -13,8 +14,7 @@ export async function GET() {
     const [items, favoris, envois] = await Promise.all([
       prisma.courrier.findMany({
         where: {
-          societe,
-          visibleClient: true,
+          ...clientDocumentFilter(societe),
           type: { not: "client_envoi" },
         },
         select: {

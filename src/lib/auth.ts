@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { verifyPassword } from "@/lib/password";
 
 const ADMIN_CODE = process.env.ADMIN_CODE ?? "admin123";
@@ -80,11 +81,10 @@ export async function requireSociete(): Promise<string> {
 }
 
 export async function ensureUserForSociete(societeNom: string, role: "admin" | "client" = "client") {
-  const societe = await prisma.societe.upsert({
-    where: { nom: societeNom },
-    update: {},
-    create: { nom: societeNom, codeAcces: role === "admin" ? ADMIN_CODE : "" },
-  });
+  const societe = await prisma.societe.findUnique({ where: { nom: societeNom } })
+    ?? await prisma.societe.create({
+      data: { nom: societeNom, codeAcces: role === "admin" ? ADMIN_CODE : "" },
+    });
 
   const email = makeUserEmailFromSociete(societeNom);
   let user = await prisma.user.findFirst({
@@ -107,7 +107,26 @@ export async function ensureUserForSociete(societeNom: string, role: "admin" | "
   return user;
 }
 
+// Login timestamps and audit entries must never prevent a verified user from signing in.
+async function recordLoginMetadata(write: () => Promise<unknown>) {
+  try {
+    await write();
+  } catch {
+    console.warn("[AUTH] Suivi de connexion indisponible : écriture en base impossible.");
+  }
+}
+
 export async function loginAction(fd: FormData) {
+  try {
+    return await performLogin(fd);
+  } catch (error) {
+    if (isRedirectError(error)) throw error;
+    console.error("[AUTH] Connexion indisponible : opération en base impossible.");
+    redirect("/login?error=unavailable");
+  }
+}
+
+async function performLogin(fd: FormData) {
   const nom = (fd.get("nom") as string)?.trim();
   const code = (fd.get("code") as string)?.trim();
   if (!nom || !code) return;
@@ -119,17 +138,24 @@ export async function loginAction(fd: FormData) {
   // individual user's own e-mail + password — additive, coexists with the legacy société+codeAcces
   // path below (never removed, never auto-migrated). See PART 7 compatibility notes.
   if (nom.includes("@")) {
-    const user = await prisma.user.findUnique({ where: { email: nom }, include: { societe: true } });
-    const valid = !!user && !!user.passwordHash && user.isActive && !user.societe.archivedAt && !user.societe.disabledAt && verifyPassword(code, user.passwordHash);
-    if (!valid) {
+    const users = await prisma.user.findMany({
+      where: { email: { equals: nom, mode: "insensitive" } },
+      include: { societe: true, organizationMember: true },
+    });
+    const matches = users.filter((candidate) => candidate.passwordHash && candidate.isActive
+      && !candidate.societe.archivedAt && !candidate.societe.disabledAt
+      && !candidate.organizationMember?.disabledAt && verifyPassword(code, candidate.passwordHash));
+    // Never sign into an arbitrary account if credentials match more than one account.
+    const user = matches.length === 1 ? matches[0] : null;
+    if (!user) {
       await registerFailedLogin(nom);
       redirect("/login?error=1");
     }
     clearFailedLogins(nom, ip);
     const now = new Date();
-    await prisma.user.update({ where: { id: user!.id }, data: { lastLoginAt: now } });
+    await recordLoginMetadata(() => prisma.user.update({ where: { id: user!.id }, data: { lastLoginAt: now } }));
     if (!user!.societe.activatedAt) {
-      await prisma.societe.update({ where: { id: user!.societeId }, data: { activatedAt: now } });
+      await recordLoginMetadata(() => prisma.societe.update({ where: { id: user!.societeId }, data: { activatedAt: now } }));
       await prisma.societeAudit.create({ data: { societeId: user!.societeId, action: "compte_active", details: "Première connexion (compte individuel)", acteur: `${user!.prenom} ${user!.nom}` } }).catch(() => {});
     }
     await prisma.societeAudit.create({ data: { societeId: user!.societeId, action: "connexion", acteur: `${user!.prenom} ${user!.nom}` } }).catch(() => {});
@@ -154,14 +180,14 @@ export async function loginAction(fd: FormData) {
       redirect("/login?error=1");
     }
     const user = await ensureUserForSociete(homeSociete!.nom, "admin");
-    if (homeSociete!.organizationId) {
+    if (homeSociete!.organizationId && !(await prisma.organizationMember.findUnique({ where: { userId: user.id } }))) {
       await prisma.organizationMember.upsert({
         where: { userId: user.id },
         update: {},
         create: { organizationId: homeSociete!.organizationId, userId: user.id, orgRole: "owner" },
       });
     }
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await recordLoginMetadata(() => prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }));
     jar.set("societe", homeSociete!.nom, {
       httpOnly: true,
       sameSite: "lax",
@@ -200,9 +226,9 @@ export async function loginAction(fd: FormData) {
 
   // Clients module timestamps: track first activation + every login (fiche client "dernière connexion").
   const now = new Date();
-  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: now } });
+  await recordLoginMetadata(() => prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: now } }));
   if (!societe.activatedAt) {
-    await prisma.societe.update({ where: { id: societe.id }, data: { activatedAt: now } });
+    await recordLoginMetadata(() => prisma.societe.update({ where: { id: societe.id }, data: { activatedAt: now } }));
     await prisma.societeAudit.create({ data: { societeId: societe.id, action: "compte_active", details: "Première connexion du client", acteur: "Client" } }).catch(() => {});
   }
   await prisma.societeAudit.create({ data: { societeId: societe.id, action: "connexion", acteur: societe.nom } }).catch(() => {});

@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
+import { distinctScanImports } from "@/lib/scan-list";
 import { prisma } from "@/lib/prisma";
-import { getSociete, isAdminSession } from "@/lib/auth";
+import { getSociete } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
-import { getScanPartInfo, groupScansByBundle } from "@/lib/scan-bundles";
 
 export async function GET() {
   const societe = await getSociete();
   if (!societe) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
-
-  const isAdmin = await isAdminSession();
 
   const scans = await prisma.emailScan.findMany({
     where: await getVisibleSocieteFilter(),
@@ -32,41 +30,11 @@ export async function GET() {
       origine: true,
     },
     orderBy: { receivedAt: "desc" },
-    take: 50,
   });
 
-  const groupedScans = groupScansByBundle(scans);
-  const rows = groupedScans.map((group) => {
-    const bundleScans = group.scans;
-    const statuses = new Set(bundleScans.map((scan) => scan.status));
-    const partInfo = getScanPartInfo(bundleScans[0]);
-    const bundleStatus = group.partTotal > 1 && bundleScans.length < group.partTotal
-      ? "waiting_parts"
-      : statuses.has("processing")
-        ? "processing"
-        : statuses.has("error") && !statuses.has("created")
-          ? "error"
-          : statuses.has("created")
-            ? "created"
-            : statuses.has("waiting_parts")
-              ? "waiting_parts"
-              : bundleScans[0].status;
-    const representative = bundleScans.find((scan) => scan.status === "created")
-      ?? bundleScans.find((scan) => scan.courrierId)
-      ?? bundleScans[0];
-
-    return {
-      ...representative,
-      status: bundleStatus,
-      errorMessage: representative.errorMessage ?? (bundleStatus === "waiting_parts" ? `En attente des autres parties (${bundleScans.length}/${group.partTotal}).` : null),
-      contraventionId: bundleScans.find((scan) => scan.contraventionId)?.contraventionId ?? null,
-      courrierId: bundleScans.find((scan) => scan.courrierId)?.courrierId ?? null,
-      courrierType: null as string | null,
-      bundleCount: bundleScans.length,
-      bundlePartTotal: partInfo.partTotal,
-      bundlePartIndex: partInfo.partIndex || 1,
-    };
-  });
+  // Each split part may contain a different kind of mail. Collapsing a whole
+  // e-mail into its first created record hid the other courriers and their types.
+  const rows = distinctScanImports(scans).map((scan) => ({ ...scan, courrierType: null as string | null }));
 
   const courrierIds = [...new Set(rows.map((scan) => scan.courrierId).filter((id): id is string => !!id))];
   const courrierTypes = courrierIds.length > 0

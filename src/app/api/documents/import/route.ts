@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   const userId = await getUserId();
 
   const formData = await req.formData();
+  const queueOnly = formData.get("queue") === "true";
   const file = formData.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Aucun fichier reçu." }, { status: 400 });
@@ -43,8 +44,9 @@ export async function POST(req: NextRequest) {
   let scan;
   try {
     // Duplicate signal #1 (cheapest, checked first — see spec §13): identical file already imported.
-    const existingByHash = await prisma.emailScan.findFirst({ where: { fileHash: hash } });
+    const existingByHash = await prisma.emailScan.findFirst({ where: { fileHash: hash }, select: { id: true, fileName: true, status: true, contraventionId: true, courrierId: true, receivedAt: true } });
     if (existingByHash) {
+      if (queueOnly) return NextResponse.json({ duplicateFile: true });
       return NextResponse.json({
         duplicateFile: true,
         existingScan: {
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
         fileMime: mime,
         fileSize: file.size,
         fileData: buffer,
-        status: "processing",
+        status: queueOnly ? "received" : "processing",
         origine: "manuel",
         importedByUserId: userId,
       },
@@ -77,6 +79,9 @@ export async function POST(req: NextRequest) {
     // letting Next's default error page (non-JSON) reach the client and break res.json().
     return NextResponse.json({ error: "Impossible de contacter la base de données. Réessayez dans quelques instants." }, { status: 503 });
   }
+
+  // Bulk uploads persist each original immediately; the shared worker analyses it later.
+  if (queueOnly) return NextResponse.json({ id: scan.id, status: "received" }, { status: 201 });
 
   try {
     const ocrText = await serverOcr(buffer, mime);

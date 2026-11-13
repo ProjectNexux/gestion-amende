@@ -187,7 +187,7 @@ model User {
   societe     Societe   @relation(fields: [societeId], references: [id])
   nom         String
   prenom      String
-  email       String?   @unique
+  email       String?
   telephone   String?
   role        String    @default("member")
   isActive    Boolean   @default(true)
@@ -214,6 +214,7 @@ model User {
 
   organizationMember OrganizationMember?
 
+  @@index([email])
   @@index([societeId])
 }
 
@@ -334,8 +335,9 @@ model Contravention {
   // Espace client (2026-08-24): a contravention is only ever shown in the client-facing portal
   // when explicitly shared by an admin — never automatically, regardless of société match.
   visibleClient      Boolean @default(false)
+  societesDestinataires String[] @default([])
   // "Transmettre au client" (2026-09-23): informational history only, see TransmissionClientInfo
-  // in src/app/courriers/actions.ts — access control always relies on societe+visibleClient above,
+  // in src/app/courriers/actions.ts — access control uses visibleClient and societesDestinataires,
   // never on this JSON blob.
   transmissionClient Json?
 
@@ -373,6 +375,7 @@ model Courrier {
   // Espace client (2026-08-24): same principle as Contravention.visibleClient — an admin must
   // explicitly share a courrier before it appears in the client portal, never automatic.
   visibleClient Boolean @default(false)
+  societesDestinataires String[] @default([])
   // Where this document actually came from: "ADMIN" (manual back-office form, the pre-existing
   // default/behavior), "EMAIL_SCAN" (Gmail/IMAP pipeline), "IMPORT" (admin's own "+ Nouveau
   // document"), or "CLIENT" (submitted by a société through its portal). Never inferred/guessed —

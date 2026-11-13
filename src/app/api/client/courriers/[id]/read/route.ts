@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSociete } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -23,8 +24,7 @@ export async function POST(
     const courrier = await prisma.courrier.findFirst({
       where: {
         id,
-        societe,
-        visibleClient: true,
+        ...clientDocumentFilter(societe),
       },
     });
 

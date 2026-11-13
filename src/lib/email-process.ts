@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { parseFine, findImmat } from "@/lib/fine-parser";
 import { serverOcr } from "@/lib/server-ocr";
-import { classifyDocument, detectSimpleExpediteur, isComptabiliteClassificationConfident } from "@/lib/document-classifier";
+import { classifyDocument, detectSimpleExpediteur, guessGenericDocumentNature, isComptabiliteClassificationConfident } from "@/lib/document-classifier";
 import { parseMiseEnDemeure } from "@/lib/mise-en-demeure-parser";
 import { parseFacture, parseImpot } from "@/lib/comptabilite-parser";
 import { parseSinistre } from "@/lib/sinistre-parser";
@@ -46,19 +46,19 @@ async function resolveExistingSociete(preferred: string): Promise<string> {
 }
 
 // Extracted from api/scan-email/process route so the auto-poll scheduler can reuse it.
-export async function processPendingEmailScans(id?: string): Promise<{ processed: number; results: ProcessScanResult[]; message?: string }> {
+export async function processPendingEmailScans(id?: string, attemptedIds: string[] = []): Promise<{ processed: number; results: ProcessScanResult[]; message?: string }> {
   const staleBefore = new Date(Date.now() - STALE_PROCESSING_MINUTES * 60 * 1000);
-  const where = id
-    ? { id, status: { in: ["received", "error", "processing", "analyzed"] } }
-    : {
-      OR: [
-        { status: "received" },
-        { status: "error" },
-        // If a previous run crashed mid-analysis, processing can stay stuck forever.
-        // Requeue old processing rows automatically so they are never orphaned.
-        { status: "processing", updatedAt: { lt: staleBefore } },
-      ],
-    };
+  const available = {
+    courrierId: null,
+    contraventionId: null,
+    OR: [
+      { status: "received" },
+      { status: "error", ...(id ? {} : { updatedAt: { lt: staleBefore }, retryCount: { lt: 3 } }) },
+      { status: "processing", updatedAt: { lt: staleBefore } },
+      ...(id ? [{ status: "analyzed" }] : []),
+    ],
+  };
+  const where = { ...available, ...(id ? { id } : { id: { notIn: attemptedIds } }) };
   const scanRows = await prisma.emailScan.findMany({
     where,
     // Keep batches intentionally small: OCR on large PDFs can exceed serverless limits when
@@ -72,7 +72,7 @@ export async function processPendingEmailScans(id?: string): Promise<{ processed
     // silently broke the whole automatic scan pipeline (every scan stuck at "Reçu", OCR never
     // ran). `$queryRaw` returns the bytea column as a plain Buffer via the pg driver directly,
     // sidestepping that broken path entirely.
-    select: { id: true, societe: true, fileName: true, fileMime: true, fileSize: true, receivedAt: true },
+    select: { id: true, societe: true, fileName: true, fileMime: true, fileSize: true, receivedAt: true, messageId: true },
   });
   const scans = await Promise.all(
     scanRows.map(async (row) => {
@@ -89,22 +89,45 @@ export async function processPendingEmailScans(id?: string): Promise<{ processed
   const results: ProcessScanResult[] = [];
 
   for (const scan of scans) {
-    const societe = await resolveExistingSociete(scan.societe);
-    if (societe !== scan.societe) {
-      log(`Société du scan corrigée automatiquement: "${scan.societe}" -> "${societe}" (${scan.fileName})`);
-      await prisma.emailScan.update({
-        where: { id: scan.id },
-        data: { societe },
-      });
-    }
-
-    log(`Analyse démarrée: ${scan.fileName}`);
-    await prisma.emailScan.update({
-      where: { id: scan.id },
-      data: { status: "processing" },
+    // Claim atomically: the cron, local scheduler and manual retry may run together.
+    const claimed = await prisma.emailScan.updateMany({
+      where: { ...available, id: scan.id },
+      data: { status: "processing", retryCount: { increment: 1 } },
     });
-
+    if (claimed.count === 0) continue;
     try {
+      const societe = await resolveExistingSociete(scan.societe);
+      if (societe !== scan.societe) {
+        log(`Société du scan corrigée automatiquement: "${scan.societe}" -> "${societe}" (${scan.fileName})`);
+        await prisma.emailScan.update({
+          where: { id: scan.id },
+          data: { societe },
+        });
+      }
+
+      log(`Analyse démarrée: ${scan.fileName}`);
+      // Older imports regenerated split PDFs with a new timestamp/hash on every poll.
+      // Reuse the already classified record for the same source part instead of creating it twice.
+      const sourcePrefix = scan.messageId?.replace(/-[a-f0-9]{8}$/i, "-");
+      if (sourcePrefix && sourcePrefix !== scan.messageId) {
+        const existing = await prisma.emailScan.findFirst({
+          where: {
+            id: { not: scan.id }, societe, fileName: scan.fileName,
+            messageId: { startsWith: sourcePrefix }, status: "created",
+            OR: [{ courrierId: { not: null } }, { contraventionId: { not: null } }],
+          },
+          select: { courrierId: true, contraventionId: true, ocrText: true, parsedData: true },
+        });
+        if (existing) {
+          await prisma.emailScan.update({
+            where: { id: scan.id },
+            data: { ...existing, status: "created", errorMessage: null, processedAt: new Date() },
+          });
+          processed++;
+          results.push({ id: scan.id, status: "created" });
+          continue;
+        }
+      }
       const ocrText = await serverOcr(Buffer.from(scan.fileData), scan.fileMime);
 
       if (!ocrText || ocrText.replace(/\s/g, "").length < 10) {
@@ -463,6 +486,33 @@ export async function processPendingEmailScans(id?: string): Promise<{ processed
         results.push({ id: scan.id, status: "created" });
         continue;
       }
+      // A plate, date or amount on an ordinary letter does not make it a fine.
+      if (classification.type !== "contravention") {
+        const courrier = await prisma.courrier.create({
+          data: {
+            societe,
+            type: "document",
+            source: "EMAIL_SCAN",
+            data: {
+              statutClassification: "À classer",
+              typeDetecte: guessGenericDocumentNature(ocrText),
+              expediteur: detectSimpleExpediteur(ocrText),
+            },
+            fileName: scan.fileName,
+            fileMime: scan.fileMime,
+            fileSize: scan.fileSize,
+            fileData: scan.fileData,
+            receivedAt: scan.receivedAt,
+          },
+        });
+        await prisma.emailScan.update({
+          where: { id: scan.id },
+          data: { status: "created", ocrText, courrierId: courrier.id, errorMessage: null, processedAt: new Date() },
+        });
+        processed++;
+        results.push({ id: scan.id, status: "created" });
+        continue;
+      }
       const parsed = parseFine(ocrText, knownPlates);
       const parsedJson = JSON.stringify(parsed);
 
@@ -586,18 +636,19 @@ export async function drainPendingEmailScans(): Promise<{ processed: number; cyc
   let cycles = 0;
   const allResults: ProcessScanResult[] = [];
 
-  while (cycles < PROCESS_MAX_DRAIN_CYCLES) {
-    const batch = await processPendingEmailScans();
+  const deadline = Date.now() + 240_000;
+  while (cycles < PROCESS_MAX_DRAIN_CYCLES && Date.now() < deadline) {
+    const batch = await processPendingEmailScans(undefined, allResults.map((result) => result.id));
     cycles += 1;
     totalProcessed += batch.processed;
     allResults.push(...batch.results);
 
-    if (batch.processed === 0) {
+    if (batch.results.length === 0) {
       return {
         processed: totalProcessed,
         cycles,
         results: allResults,
-        message: totalProcessed === 0 ? (batch.message ?? "Aucun scan à traiter") : "Tous les scans en attente ont été traités.",
+        message: totalProcessed === 0 ? (batch.message ?? "Aucun scan à traiter") : "Analyse des scans disponibles terminée.",
       };
     }
   }

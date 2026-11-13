@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSociete } from "@/lib/auth";
@@ -21,10 +22,10 @@ export default async function ClientFavorisPage() {
   // document d'une autre société, même si son id a été mémorisé avant un retrait d'accès.
   const [courriers, contraventions] = await Promise.all([
     courrierIds.length
-      ? prisma.courrier.findMany({ where: { id: { in: courrierIds }, societe, visibleClient: true }, select: COURRIER_LIST_SELECT })
+      ? prisma.courrier.findMany({ where: { id: { in: courrierIds }, ...clientDocumentFilter(societe) }, select: COURRIER_LIST_SELECT })
       : Promise.resolve([]),
     contraventionIds.length
-      ? prisma.contravention.findMany({ where: { id: { in: contraventionIds }, societe, visibleClient: true } })
+      ? prisma.contravention.findMany({ where: { id: { in: contraventionIds }, ...clientDocumentFilter(societe) } })
       : Promise.resolve([]),
   ]);
 

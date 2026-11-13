@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { fmtMoney } from "@/lib/utils";
@@ -73,8 +74,8 @@ export default async function ClientDashboardPage() {
   // Espace client (2026-08-24, refonte 2026-09-23): strict double filter — société AND
   // visibleClient — a dossier never appears here just because it belongs to this société.
   const [contraventions, courriers, envoyes] = await Promise.all([
-    prisma.contravention.findMany({ where: { societe, visibleClient: true }, orderBy: { createdAt: "desc" } }),
-    prisma.courrier.findMany({ where: { societe, visibleClient: true, type: { not: "client_envoi" } }, orderBy: { receivedAt: "desc" }, select: COURRIER_LIST_SELECT }),
+    prisma.contravention.findMany({ where: { ...clientDocumentFilter(societe) }, orderBy: { createdAt: "desc" } }),
+    prisma.courrier.findMany({ where: { ...clientDocumentFilter(societe), type: { not: "client_envoi" } }, orderBy: { receivedAt: "desc" }, select: COURRIER_LIST_SELECT }),
     prisma.courrier.count({ where: { societe, source: "CLIENT" } }),
   ]);
 

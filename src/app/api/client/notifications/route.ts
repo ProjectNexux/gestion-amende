@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSociete } from "@/lib/auth";
@@ -24,19 +25,19 @@ export async function GET() {
 
   const [nouvellesContraventions, nouveauxCourriers, contraventions] = await Promise.all([
     prisma.contravention.findMany({
-      where: { societe, visibleClient: true, createdAt: { gte: since } },
+      where: { ...clientDocumentFilter(societe), createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
       select: { id: true, numDossier: true, createdAt: true },
       take: 10,
     }),
     prisma.courrier.findMany({
-      where: { societe, visibleClient: true, type: { not: "client_envoi" }, receivedAt: { gte: since } },
+      where: { ...clientDocumentFilter(societe), type: { not: "client_envoi" }, receivedAt: { gte: since } },
       orderBy: { receivedAt: "desc" },
       select: { id: true, fileName: true, type: true, receivedAt: true },
       take: 10,
     }),
     prisma.contravention.findMany({
-      where: { societe, visibleClient: true, statutPaiement: { not: "Payé" } },
+      where: { ...clientDocumentFilter(societe), statutPaiement: { not: "Payé" } },
       select: { id: true, numDossier: true, dateLimitePaiement: true },
     }),
   ]);

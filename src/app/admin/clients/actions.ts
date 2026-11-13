@@ -69,7 +69,7 @@ export async function createClientAction(_prev: CreateClientState, fd: FormData)
 
   const email = str(fd, "email");
   if (email) {
-    const emailInUse = await prisma.user.findUnique({ where: { email } });
+    const emailInUse = await prisma.user.findFirst({ where: { email } });
     if (emailInUse) return { error: "Un compte utilise déjà cette adresse e-mail." };
   }
 
@@ -379,7 +379,7 @@ export async function addClientUserAction(societeId: string, _prev: AddUserState
   if (!prenom || !nom) return { error: "Prénom et nom requis." };
   if (!email || !EMAIL_RE.test(email)) return { error: "Adresse e-mail invalide." };
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findFirst({ where: { email } });
   if (existing) return { error: "Cette adresse e-mail est déjà utilisée par un autre compte." };
 
   if (isPrincipal) {
@@ -429,7 +429,7 @@ export async function updateClientUserAction(userId: string, fd: FormData) {
 
   if (email && email !== user.email) {
     if (!EMAIL_RE.test(email)) throw new Error("Adresse e-mail invalide.");
-    const dup = await prisma.user.findUnique({ where: { email } });
+    const dup = await prisma.user.findFirst({ where: { email } });
     if (dup && dup.id !== userId) throw new Error("Cette adresse e-mail est déjà utilisée par un autre compte.");
   }
 

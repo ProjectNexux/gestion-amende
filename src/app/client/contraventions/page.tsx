@@ -1,3 +1,4 @@
+import { clientDocumentFilter } from "@/lib/client-document-access";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { fmtMoney } from "@/lib/utils";
@@ -44,7 +45,7 @@ export default async function ClientContraventionsPage({
 
   // Strict double filter: société AND visibleClient — jamais un dossier non transmis explicitement.
   const items = await prisma.contravention.findMany({
-    where: { societe, visibleClient: true },
+    where: { ...clientDocumentFilter(societe) },
     include: { vehicule: true, conducteur: true },
     orderBy: { createdAt: "desc" },
   });

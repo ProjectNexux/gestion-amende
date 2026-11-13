@@ -1,3 +1,4 @@
+import { documentSaveError } from "@/lib/document-save-error";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSociete, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
@@ -47,7 +48,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const result = await commitDocumentAnalysis(scan.id, scan.societe, { finalType, fields, duplicate, duplicateAction, targetSociete, visibleClient });
     return NextResponse.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur lors de l'enregistrement.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const failure = documentSaveError(err, "Erreur lors de l’enregistrement. Réessayez dans quelques instants.");
+    console.error("[document-save]", failure.code);
+    return NextResponse.json({ error: failure.error, code: failure.code }, { status: failure.status });
   }
 }

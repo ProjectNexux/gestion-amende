@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { redirect, notFound } from "next/navigation";
-import { hashPassword } from "@/lib/password";
+import { hashPassword, verifyPassword } from "@/lib/password";
 import { logOrganizationActivity } from "@/lib/org-scope";
 
 export async function acceptOrganizationInvitationAction(token: string, fd: FormData) {
@@ -24,29 +24,41 @@ export async function acceptOrganizationInvitationAction(token: string, fd: Form
     redirect(`/organisation-setup/${token}?error=mismatch`);
   }
 
-  const existingUser = await prisma.user.findUnique({ where: { email: invitation.email } });
-  if (existingUser) notFound();
+  const existingUsers = await prisma.user.findMany({
+    where: { email: { equals: invitation.email, mode: "insensitive" } },
+    select: { passwordHash: true },
+  });
+  if (existingUsers.some((user) => user.passwordHash && verifyPassword(password, user.passwordHash))) {
+    redirect(`/organisation-setup/${token}?error=password-used`);
+  }
 
   const homeSociete = await prisma.societe.findFirst({ where: { organizationId: invitation.organizationId, isOrganizationHome: true } });
   if (!homeSociete) notFound();
 
-  const user = await prisma.user.create({
-    data: {
-      societeId: homeSociete.id,
-      prenom,
-      nom,
-      email: invitation.email,
-      role: "admin",
-      isActive: true,
-      passwordHash: hashPassword(password),
-    },
+  await prisma.$transaction(async (tx) => {
+    // Claim the invitation in the same transaction as account creation.
+    const claimed = await tx.organizationInvitation.updateMany({
+      where: { id: invitation.id, token, acceptedAt: null, expiresAt: { gt: new Date() } },
+      data: { acceptedAt: new Date() },
+    });
+    if (claimed.count !== 1) notFound();
+
+    await tx.user.create({
+      data: {
+        societeId: homeSociete.id,
+        prenom,
+        nom,
+        email: invitation.email,
+        role: "admin",
+        isActive: true,
+        passwordHash: hashPassword(password),
+        organizationMember: {
+          create: { organizationId: invitation.organizationId, orgRole: invitation.orgRole },
+        },
+      },
+    });
   });
 
-  await prisma.organizationMember.create({
-    data: { organizationId: invitation.organizationId, userId: user.id, orgRole: invitation.orgRole },
-  });
-
-  await prisma.organizationInvitation.update({ where: { id: invitation.id }, data: { acceptedAt: new Date() } });
   await logOrganizationActivity(invitation.organizationId, "invitation_acceptee", `${prenom} ${nom} (${invitation.email}) a rejoint l'organisation`);
 
   redirect("/login?setup=1");

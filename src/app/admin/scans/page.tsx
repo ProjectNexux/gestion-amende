@@ -1,8 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { getEmailScanRecordHref } from "@/lib/scan-record-href";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ChevronDown, Clock, Eye, Mail, Loader2, X, Check, FileText, MoreHorizontal, RefreshCw } from "lucide-react";
+import { ScanUploadQueue } from "@/components/ScanUploadQueue";
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { TransmettreClientButton } from "@/components/TransmettreClientModal";
 import { HelpHint } from "@/components/ui/HelpHint";
@@ -59,6 +62,8 @@ export default function ScansPage() {
     },
     [router, searchParams]
   );
+  const [visibleCount, setVisibleCount] = useState(50);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [scans, setScans] = useState<Scan[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedScan, setSelectedScan] = useState<Scan | null>(null);
@@ -81,11 +86,14 @@ export default function ScansPage() {
   const fetchScans = async () => {
     try {
       const res = await fetch("/api/scan-email/list");
+      if (!res.ok) throw new Error("Impossible de charger les scans. Réessayez dans quelques instants.");
       const data = await res.json();
-      setScans(Array.isArray(data) ? data : []);
+      if (!Array.isArray(data)) throw new Error("Réponse inattendue lors du chargement des scans.");
+      setScans(data);
+      setFetchError(null);
     } catch (err) {
       console.error("Failed to fetch scans:", err);
-      setScans([]);
+      setFetchError(err instanceof Error ? err.message : "Impossible de charger les scans.");
     } finally {
       setLoading(false);
     }
@@ -106,11 +114,12 @@ export default function ScansPage() {
   const handleRetryAnalysis = async (scanId: string) => {
     setRetryingId(scanId);
     try {
-      await fetch("/api/scan-email/process", {
+      const response = await fetch("/api/scan-email/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: scanId }),
       });
+      if (!response.ok) throw new Error("L'analyse n'a pas pu démarrer. Veuillez réessayer.");
       await fetchScans();
     } catch (err) {
       alert(`Erreur: ${err instanceof Error ? err.message : "Relance échouée"}`);
@@ -133,7 +142,10 @@ export default function ScansPage() {
           manualClassificationNote: classifyForm.note,
         }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        const failure = await res.json().catch(() => null);
+        throw new Error(typeof failure?.error === "string" ? failure.error : "Le classement a échoué. Réessayez dans quelques instants.");
+      }
       await fetchScans();
       setClassifyOpen(false);
       setSelectedScan(null);
@@ -161,6 +173,8 @@ export default function ScansPage() {
           </div>
         </div>
 
+        <ScanUploadQueue onImported={fetchScans} />
+
         {/* Filters */}
         <div className="flex gap-4 mb-6 flex-wrap">
           {[
@@ -171,7 +185,7 @@ export default function ScansPage() {
           ].map((f) => (
             <button
               key={f.id}
-              onClick={() => setFilter(f.id as FilterId)}
+              onClick={() => { setVisibleCount(50); setFilter(f.id as FilterId); }}
               className={`px-4 py-2 rounded-lg font-medium transition ${
                 filter === f.id
                   ? "bg-brand-600 text-white shadow-lg"
@@ -183,6 +197,12 @@ export default function ScansPage() {
           ))}
         </div>
 
+        {fetchError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-4 text-sm text-red-700">{fetchError}</p>}
+        {scans.some((scan) => scan.status === "received" || scan.status === "processing") && (
+          <p className="mb-4 text-sm text-slate-600">
+            {scans.filter((scan) => scan.status === "received" || scan.status === "processing").length} document(s) en attente ou en cours d’analyse. Tous les types de courriers sont pris en charge.
+          </p>
+        )}
         {/* Scans Table */}
         <div className="bg-white rounded-xl shadow-lg overflow-hidden">
           {loading ? (
@@ -207,7 +227,7 @@ export default function ScansPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {filteredScans.map((scan) => {
+                  {filteredScans.slice(0, visibleCount).map((scan) => {
                     const cfg = STATUS_CONFIG[scan.status] || STATUS_CONFIG.received;
                     const isNeedsReview = scan.status === "error" || (scan.status === "analyzed" && !scan.courrierId && !scan.contraventionId);
                     return (
@@ -224,6 +244,9 @@ export default function ScansPage() {
                         </td>
                         <td className="px-6 py-4 text-sm">
                           <div className="font-medium text-slate-900">{scan.fileName}</div>
+                          {(scan.courrierType || scan.contraventionId) && (
+                            <div className="mt-1 text-xs text-brand-700">{scan.contraventionId ? "Contravention" : ({ document: "Courrier à vérifier", facture: "Facture", impot: "Document fiscal", mise_en_demeure: "Mise en demeure / URSSAF", certificat_immatriculation: "Certificat d’immatriculation", retard_paiement: "Retard de paiement", carte_identite: "Carte d’identité", permis_conduire: "Permis de conduire", sinistre: "Sinistre", pub: "Publicité" } as Record<string, string>)[scan.courrierType!] ?? "Courrier"}</div>
+                          )}
                           <div className="text-xs text-slate-500">
                             {(scan.fileSize / 1024 / 1024).toFixed(1)} Mo
                           </div>
@@ -265,6 +288,11 @@ export default function ScansPage() {
                           >
                             <Eye size={12} /> Voir
                           </button>
+                          {getEmailScanRecordHref(scan) && (
+                            <Link href={getEmailScanRecordHref(scan)} className="inline-flex items-center gap-1 rounded bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700">
+                              Ouvrir le dossier
+                            </Link>
+                          )}
                           {isNeedsReview && (
                             <button
                               onClick={() => {
@@ -306,6 +334,12 @@ export default function ScansPage() {
             </div>
           )}
         </div>
+
+        {filteredScans.length > visibleCount && (
+          <button type="button" onClick={() => setVisibleCount((count) => count + 50)} className="mt-4 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700">
+            Afficher les documents suivants ({Math.min(visibleCount, filteredScans.length)} sur {filteredScans.length})
+          </button>
+        )}
 
         {/* Document Viewer Modal */}
         {selectedScan && viewerOpen && (

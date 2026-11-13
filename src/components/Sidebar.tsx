@@ -51,6 +51,7 @@ type NavSection = {
 };
 
 const ICON = { size: 18, strokeWidth: 1.75 } as const;
+const COLLAPSED_LINKS = new Set(["/", "/admin/scans", "/courriers/a-transmettre", "/courriers"]);
 
 const NAV_SECTIONS: NavSection[] = [
   {
@@ -105,12 +106,18 @@ export function Sidebar({
   admin = false,
   collapsed,
   onToggleCollapsed,
+  hoverMode,
+  onHoverChange,
+  onKeyboardFocusChange,
   mobileOpen,
   onCloseMobile,
 }: {
   societe: string | null;
   admin?: boolean;
   collapsed: boolean;
+  hoverMode: boolean;
+  onHoverChange: (open: boolean) => void;
+  onKeyboardFocusChange: (focused: boolean) => void;
   onToggleCollapsed: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -119,13 +126,13 @@ export function Sidebar({
 
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => admin || !item.adminOnly),
+    items: section.items.filter((item) => (admin || !item.adminOnly) && (!collapsed || COLLAPSED_LINKS.has(item.href))),
   })).filter((section) => section.items.length > 0);
 
   return (
     <>
       {/* Mobile backdrop */}
-      {mobileOpen && (
+      {mobileOpen && !hoverMode && (
         <button
           type="button"
           aria-label="Fermer le menu"
@@ -135,18 +142,24 @@ export function Sidebar({
       )}
 
       <aside
+        aria-label="Navigation principale"
+        onPointerEnter={(event) => { if (hoverMode && event.pointerType === "mouse") onHoverChange(true); }}
+        onPointerLeave={(event) => { if (hoverMode && event.pointerType === "mouse") onHoverChange(false); }}
+        onPointerDownCapture={() => onKeyboardFocusChange(false)}
+        onFocusCapture={(event) => { if (hoverMode && event.target.matches(":focus-visible")) onKeyboardFocusChange(true); }}
+        onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onKeyboardFocusChange(false); }}
+        onKeyDown={(event) => { if (event.key === "Escape") { onHoverChange(false); onKeyboardFocusChange(false); onCloseMobile(); } }}
         className={[
           "z-[80] flex flex-col bg-navy-950 text-slate-200",
-          "fixed inset-y-0 left-0 transition-[width,transform] duration-200 ease-in-out",
-          collapsed ? "lg:w-[76px]" : "lg:w-[264px]",
-          "w-[264px]",
-          mobileOpen ? "translate-x-0" : "translate-x-0 max-lg:-translate-x-full",
+          "fixed inset-y-0 left-0 transition-[width] duration-200 ease-in-out",
+          hoverMode ? (collapsed ? "w-[56px]" : "w-[264px] shadow-xl") : (collapsed ? "w-[264px] lg:w-[56px]" : "w-[264px]"),
+          hoverMode || mobileOpen ? "translate-x-0" : "translate-x-0 max-lg:-translate-x-full",
         ].join(" ")}
       >
         {/* Brand + collapse control */}
-        <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-4">
-          <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-600 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)]">
+        <div className={`flex items-center gap-2.5 border-b border-white/10 ${collapsed ? "px-3 py-3" : "px-4 py-4"}`}>
+          <Link href="/" aria-label="Accueil ScanApp" className={`${collapsed && !hoverMode ? "hidden" : "flex"} min-w-0 flex-1 items-center gap-2.5`}>
+            <div className={`grid shrink-0 place-items-center bg-brand-600 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)] ${collapsed ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl"}`}>
               <ShieldCheck size={18} strokeWidth={2} />
             </div>
             {!collapsed && (
@@ -157,7 +170,7 @@ export function Sidebar({
             )}
           </Link>
           {/* Desktop collapse toggle */}
-          <button
+          {!hoverMode && <button
             type="button"
             onClick={onToggleCollapsed}
             aria-label={collapsed ? "Déployer le menu" : "Réduire le menu"}
@@ -165,28 +178,26 @@ export function Sidebar({
             className="hidden shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:grid"
           >
             {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.75} /> : <PanelLeftClose size={18} strokeWidth={1.75} />}
-          </button>
-          {/* Mobile close */}
-          <button
+          </button>}
+          {/* Touch drawer close */}
+          {!hoverMode && <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Fermer le menu"
             className="grid shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X size={18} strokeWidth={1.75} />
-          </button>
+          </button>}
         </div>
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3 text-sm scrollbar-thin">
+        <nav className={`flex-1 overflow-y-auto text-sm scrollbar-thin ${collapsed ? "space-y-2 px-2 py-2" : "space-y-4 px-2.5 py-3"}`}>
           {sections.map((section) => (
             <div key={section.label}>
               {!collapsed ? (
                 <div className="px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-500">
                   {section.label}
                 </div>
-              ) : (
-                <div className="mx-2.5 mb-1.5 border-t border-white/[0.06]" />
-              )}
+              ) : null}
               <div className="space-y-0.5">
                 {section.items.map((item) => {
                   const active = item.match(pathname);
@@ -196,8 +207,8 @@ export function Sidebar({
                       href={item.href}
                       title={collapsed ? item.label : undefined}
                       className={[
-                        "group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] transition-colors duration-150",
-                        collapsed ? "justify-center" : "",
+                        "group relative flex items-center gap-3 rounded-lg text-[13px] transition-colors duration-150",
+                        collapsed ? "justify-center px-1.5 py-2" : "px-2.5 py-2",
                         active ? "bg-white/[0.1] font-medium text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
                       ].join(" ")}
                     >
@@ -217,7 +228,7 @@ export function Sidebar({
           <a
             href="/api/export"
             title="Export Excel"
-            className={"flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center" : "")}
+            className={"flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center !px-1.5 !py-1.5" : "")}
           >
             <Download size={18} strokeWidth={1.75} className="shrink-0" />
             {!collapsed && <span>Export Excel</span>}
@@ -226,7 +237,7 @@ export function Sidebar({
 
         {societe && (
           <div className="border-t border-white/10 px-2.5 py-2.5">
-            <div className={"mb-1.5 flex items-center gap-2.5 rounded-lg px-1 py-1 " + (collapsed ? "justify-center" : "")}>
+            <div className={"mb-1.5 flex items-center gap-2.5 rounded-lg px-1 py-1 " + (collapsed ? "justify-center !px-0 !py-1.5" : "")}>
               <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.1] text-[13px] font-semibold text-white">
                 {societe.charAt(0).toUpperCase()}
               </div>
@@ -240,7 +251,7 @@ export function Sidebar({
             <form action="/api/logout" method="POST">
               <button
                 title="Déconnexion"
-                className={"flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center" : "")}
+                className={"flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center !px-1.5 !py-1.5" : "")}
               >
                 <LogOut size={18} strokeWidth={1.75} className="shrink-0" />
                 {!collapsed && <span>Déconnexion</span>}

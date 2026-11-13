@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchEmailsViaImap } from "@/lib/email-scan";
-import { processPendingEmailScans } from "@/lib/email-process";
+import { drainPendingEmailScans } from "@/lib/email-process";
 
 export const maxDuration = 300;
 
@@ -30,6 +30,6 @@ export async function GET(request: Request) {
   // fetch new IMAP messages into EmailScan rows, then run OCR/classification on pending ones.
   // Called as a direct function here (not an internal HTTP round-trip) since a Vercel serverless
   // invocation has no persistent localhost server to call back into.
-  const processResult = await processPendingEmailScans();
+  const processResult = await drainPendingEmailScans();
   return NextResponse.json({ fetch: fetchResult, process: processResult });
 }

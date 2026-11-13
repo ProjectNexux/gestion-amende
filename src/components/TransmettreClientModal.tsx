@@ -18,7 +18,7 @@ import {
   resendFailedContraventionNotificationsAction,
 } from "@/app/contraventions/actions";
 
-type RecipientUser = { id: string; prenom: string; nom: string; email: string; isPrincipal: boolean };
+type RecipientUser = { id: string; prenom: string; nom: string; email: string; isPrincipal: boolean; societe: string };
 
 type Props = {
   /** "courrier" (défaut) relie un `Courrier`, "contravention" relie une `Contravention`. */
@@ -35,25 +35,14 @@ type Props = {
   compact?: boolean;
 };
 
-/**
- * "Transmettre au client" — bouton + modale réutilisables partout où un document/dossier existant
- * peut être relié à une société cliente (Scans reçus, Documents à classer, Tous les documents,
- * fiches Contraventions/Mises en demeure/URSSAF/Retards de paiement/Sinistres/Certificats
- * d'immatriculation/Factures/Impôts/Autres courriers). Ne crée jamais de copie du fichier : relie
- * l'enregistrement existant à la société choisie.
- *
- * Sécurité : l'accès réel côté client repose uniquement sur les colonnes serveur
- * `societe`+`visibleClient` (voir /api/client/courriers/[id]/document et
- * /api/client/contraventions/[id]/document) — `transmission` (data.transmissionClient) ainsi que
- * les destinataires de notification e-mail ci-dessous ne sont qu'un historique/affichage, jamais
- * l'unique protection d'accès (PART 6).
- */
+/** Shares the existing document with one or more companies. Portal access is enforced
+ * server-side through visibleClient and societesDestinataires; notifications grant no access. */
 export function TransmettreClientButton({ kind = "courrier", id, fileName, fileMime, currentType, detectedSociete, transmission, compact }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [changingDestinataire, setChangingDestinataire] = useState(false);
   const [societes, setSocietes] = useState<string[] | null>(null);
-  const [societe, setSociete] = useState(detectedSociete ?? "");
+  const [selectedSocietes, setSelectedSocietes] = useState<string[]>(transmission?.societes ?? (transmission?.societe ? [transmission.societe] : detectedSociete ? [detectedSociete] : []));
   const [type, setType] = useState(currentType ?? "");
   const [titre, setTitre] = useState("");
   const [message, setMessage] = useState("");
@@ -70,26 +59,41 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
       .then((r) => r.json())
       .then((list: string[]) => {
         setSocietes(list);
-        if (!societe && detectedSociete && list.includes(detectedSociete)) setSociete(detectedSociete);
-        else if (!societe && list.length > 0 && !changingDestinataire) setSociete(list[0]);
+        setSelectedSocietes((previous) => previous.filter((name) => list.includes(name)));
+
       })
       .catch(() => setSocietes([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Recipient picker (PART 5): reloads the active-users list every time the target société
-  // changes, preselecting the contact principal.
   useEffect(() => {
-    if (!open || !societe) return;
+    if (!open) return;
+    let cancelled = false;
     setRecipients(null);
-    fetch(`/api/admin/societes/${encodeURIComponent(societe)}/users`)
-      .then((r) => r.json())
-      .then((list: RecipientUser[]) => {
-        setRecipients(list);
-        setSelectedIds(new Set(list.filter((u) => u.isPrincipal).map((u) => u.id)));
-      })
-      .catch(() => setRecipients([]));
-  }, [open, societe]);
+    setSelectedIds(new Set());
+    Promise.all(selectedSocietes.map(async (name) => {
+      const response = await fetch(`/api/admin/societes/${encodeURIComponent(name)}/users`);
+      if (!response.ok) throw new Error("Impossible de charger les destinataires.");
+      const users: RecipientUser[] = await response.json();
+      return users.map((user) => ({ ...user, societe: name }));
+    })).then((groups) => {
+      if (cancelled) return;
+      const list = groups.flat();
+      setRecipients(list);
+      setSelectedIds(new Set(list.filter((u) => u.isPrincipal).map((u) => u.id)));
+    }).catch(() => {
+      if (!cancelled) {
+        setRecipients([]);
+        setError("Impossible de charger les destinataires. Réessayez ou transmettez sans notification e-mail.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [open, selectedSocietes]);
+
+  function toggleSociete(name: string) {
+    setSelectedSocietes((previous) => previous.includes(name) ? previous.filter((s) => s !== name) : [...previous, name]);
+    setError(null);
+  }
 
   function toggleRecipient(userId: string) {
     setSelectedIds((prev) => {
@@ -105,8 +109,8 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
   }
 
   async function confirmTransmission() {
-    if (!societe) {
-      setError("Choisissez une société destinataire.");
+    if (!selectedSocietes.length) {
+      setError("Choisissez au moins une société destinataire.");
       return;
     }
     if (notifyByEmail && selectedIds.size === 0) {
@@ -118,9 +122,9 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
     try {
       const recipientUserIds = Array.from(selectedIds);
       if (kind === "contravention") {
-        await transmitContraventionToClientAction(id, societe, { titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
+        await transmitContraventionToClientAction(id, selectedSocietes, { titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
       } else {
-        await transmitCourrierToClientAction(id, societe, { type, titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
+        await transmitCourrierToClientAction(id, selectedSocietes, { type, titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
       }
       setOpen(false);
       setChangingDestinataire(false);
@@ -178,7 +182,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                   <p className="flex items-center gap-1.5 font-medium"><CheckCircle2 size={14} /> Déjà transmis</p>
                   <dl className="mt-2 space-y-1 text-xs">
-                    <div className="flex justify-between"><dt>Société destinataire</dt><dd className="font-medium">{transmission.societe}</dd></div>
+                    <div className="flex justify-between"><dt>Sociétés destinataires</dt><dd className="font-medium">{(transmission.societes ?? [transmission.societe]).join(", ")}</dd></div>
                     <div className="flex justify-between"><dt>Date de transmission</dt><dd>{new Date(transmission.transmisAt).toLocaleString("fr-FR")}</dd></div>
                     <div className="flex justify-between"><dt>Statut de consultation</dt><dd>{transmission.statutConsultation}</dd></div>
                   </dl>
@@ -223,7 +227,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                     <XCircle size={13} /> Retirer du portail client
                   </button>
                   <button type="button" onClick={() => setChangingDestinataire(true)} className="btn-secondary text-xs">
-                    <ArrowRightLeft size={13} /> Changer de destinataire
+                    <ArrowRightLeft size={13} /> Modifier les sociétés destinataires
                   </button>
                   <button type="button" onClick={confirmTransmission} disabled={pending} className="btn-secondary text-xs">
                     <RefreshCcw size={13} /> Transmettre à nouveau
@@ -234,7 +238,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
               <div className="space-y-3">
                 {changingDestinataire && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
-                    Changement de destinataire — société actuelle : <strong>{transmission?.societe}</strong>
+                    Choisissez toutes les sociétés qui doivent avoir accès au document. Les sociétés décochées perdront leur accès.
                   </div>
                 )}
                 {canPreview && (
@@ -249,15 +253,21 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                   </DocumentViewerTrigger>
                 )}
 
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-slate-600">Société destinataire *</span>
-                  <select value={societe} onChange={(e) => setSociete(e.target.value)} className="field text-sm">
-                    <option value="">— Sélectionner —</option>
-                    {(societes ?? []).map((s) => (
-                      <option key={s} value={s}>{s}{s === detectedSociete ? " (détectée)" : ""}</option>
-                    ))}
-                  </select>
-                </label>
+                <fieldset className="rounded-lg border border-slate-200 p-3">
+                  <legend className="px-1 text-xs font-medium text-slate-600">Sociétés destinataires *</legend>
+                  <p className="mb-2 text-xs text-slate-500">Cochez une ou plusieurs sociétés.</p>
+                  {societes === null ? <p className="text-xs text-slate-400">Chargement…</p> : societes.length === 0 ? <p className="text-xs text-slate-500">Aucune société disponible.</p> : (
+                    <div className="max-h-40 space-y-2 overflow-y-auto">
+                      {societes.map((name) => (
+                        <label key={name} className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                          <input type="checkbox" checked={selectedSocietes.includes(name)} onChange={() => toggleSociete(name)} disabled={pending} className="h-4 w-4 rounded border-slate-300" />
+                          {name}{name === detectedSociete ? " (détectée)" : ""}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-2 text-xs font-medium text-brand-600">{selectedSocietes.length} société(s) sélectionnée(s)</p>
+                </fieldset>
 
                 {kind === "courrier" && (
                   <label className="block">
@@ -280,7 +290,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                   <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} className="field text-sm" />
                 </label>
 
-                {societe && (
+                {selectedSocietes.length > 0 && (
                   <div className="rounded-lg border border-slate-200 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600"><Users size={13} /> Destinataires (utilisateurs actifs)</span>
@@ -293,7 +303,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                     {recipients === null ? (
                       <p className="text-xs text-slate-400">Chargement…</p>
                     ) : recipients.length === 0 ? (
-                      <p className="text-xs text-slate-500">Aucun utilisateur actif pour cette société — la transmission au portail reste possible sans notification e-mail.</p>
+                      <p className="text-xs text-slate-500">Aucun utilisateur actif pour les sociétés sélectionnées — la transmission au portail reste possible sans notification e-mail.</p>
                     ) : (
                       <ul className="space-y-1.5">
                         {recipients.map((u) => (
@@ -305,7 +315,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                               disabled={!notifyByEmail}
                               className="h-3.5 w-3.5 rounded border-slate-300"
                             />
-                            <span className="min-w-0 flex-1 truncate">{u.prenom} {u.nom} <span className="text-slate-400">({u.email})</span></span>
+                            <span className="min-w-0 flex-1 truncate">{u.societe} — {u.prenom} {u.nom} <span className="text-slate-400">({u.email})</span></span>
                             {u.isPrincipal && <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold uppercase text-amber-600"><Star size={10} fill="currentColor" /> Principal</span>}
                           </li>
                         ))}
@@ -322,8 +332,8 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                   <button type="button" onClick={() => { setOpen(false); setChangingDestinataire(false); }} className="btn-secondary text-xs">
                     <X size={13} /> Annuler
                   </button>
-                  <button type="button" onClick={confirmTransmission} disabled={pending || !societe} className="btn-primary text-xs disabled:opacity-50">
-                    <Send size={13} /> {pending ? "Transmission…" : "Confirmer la transmission"}
+                  <button type="button" onClick={confirmTransmission} disabled={pending || !selectedSocietes.length || (notifyByEmail && recipients === null)} className="btn-primary text-xs disabled:opacity-50">
+                    <Send size={13} /> {pending ? "Transmission…" : `Transmettre à ${selectedSocietes.length} société(s)`}
                   </button>
                 </div>
               </div>

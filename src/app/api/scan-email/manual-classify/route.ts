@@ -1,3 +1,4 @@
+import { documentSaveError } from "@/lib/document-save-error";
 import { NextRequest, NextResponse } from "next/server";
 import { getUserId, isAdminSession, requireSociete } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
@@ -83,7 +84,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erreur lors du classement manuel.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const failure = documentSaveError(err, "Erreur lors du classement manuel. Réessayez dans quelques instants.");
+    console.error("[document-save]", failure.code);
+    return NextResponse.json({ error: failure.error, code: failure.code }, { status: failure.status });
   }
 }

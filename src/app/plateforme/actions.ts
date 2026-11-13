@@ -38,7 +38,7 @@ export async function createOrganizationAction(_prev: CreateOrganizationState, f
   if (!name) return { error: "Le nom de l'organisation est obligatoire." };
   if (!ownerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return { error: "Adresse e-mail du propriétaire invalide." };
 
-  const existingUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+  const existingUser = await prisma.user.findFirst({ where: { email: ownerEmail } });
   if (existingUser) return { error: "Cette adresse e-mail est déjà utilisée par un compte existant." };
 
   const siretRaw = str(fd, "siret");

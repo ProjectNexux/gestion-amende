@@ -31,7 +31,7 @@ async function ensureClientSociete(orgId: string, nom: string, codeAcces: string
 }
 
 async function ensureAdminUser(homeSocieteId: string, email: string, prenom: string, nom: string, password: string) {
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findFirst({ where: { email, societeId: homeSocieteId } });
   if (existing) return existing;
   return prisma.user.create({
     data: { societeId: homeSocieteId, prenom, nom, email, role: "admin", isActive: true, passwordHash: hashPassword(password) },

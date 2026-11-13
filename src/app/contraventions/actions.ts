@@ -1,5 +1,7 @@
 "use server";
 
+import { clientDocumentFilter, transmissionTargets } from "@/lib/client-document-access";
+
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -186,30 +188,33 @@ export async function toggleVisibleClientAction(id: string, next: boolean) {
 // authorization always relies on societe+visibleClient, this JSON is history/display only).
 export async function transmitContraventionToClientAction(
   contraventionId: string,
-  targetSociete: string,
+  targetSociete: string | string[],
   opts: { titre?: string; message?: string; recipientUserIds?: string[]; notifyByEmail?: boolean } = {}
 ) {
   const isAdmin = await isAdminSession();
   if (!isAdmin) notFound();
 
-  const societeExists = await prisma.societe.findUnique({ where: { nom: targetSociete } });
-  if (!societeExists || !(await isSocieteVisible(targetSociete))) throw new Error("Société introuvable.");
+  const targets = transmissionTargets(targetSociete);
+  for (const name of targets) {
+    if (!(await isSocieteVisible(name))) throw new Error("Société introuvable.");
+  }
 
   const existing = await prisma.contravention.findFirst({ where: { id: contraventionId, ...(await getVisibleSocieteFilter()) }, select: { transmissionClient: true, visibleClient: true, numDossier: true } });
   if (!existing) notFound();
 
   const existingTransmission = existing.transmissionClient as TransmissionClientInfo | null;
-  const alreadySameTarget = existingTransmission?.societe === targetSociete && existing.visibleClient;
+  const alreadySameTarget = JSON.stringify([...(existingTransmission?.societes ?? [existingTransmission?.societe])].sort()) === JSON.stringify([...targets].sort()) && existing.visibleClient;
   const historique = existingTransmission?.historique ?? [];
   const titre = opts.titre ?? existingTransmission?.titre ?? existing.numDossier;
 
   const notifications =
     opts.notifyByEmail && opts.recipientUserIds?.length
-      ? await sendTransmissionNotifications(opts.recipientUserIds, targetSociete, titre, opts.message ?? undefined)
+      ? await sendTransmissionNotifications(opts.recipientUserIds, targets, titre, opts.message ?? undefined)
       : [];
 
   const transmissionClient: TransmissionClientInfo = {
-    societe: targetSociete,
+    societe: targets[0],
+    societes: targets,
     transmisAt: new Date().toISOString(),
     transmisPar: "Admin",
     titre,
@@ -217,13 +222,13 @@ export async function transmitContraventionToClientAction(
     statutConsultation: alreadySameTarget ? existingTransmission!.statutConsultation : "Non consulté",
     historique: alreadySameTarget
       ? historique
-      : [...historique, { date: new Date().toISOString(), action: `Transmis à ${targetSociete}` }],
-    notifications: notifications.length > 0 ? notifications : existingTransmission?.notifications,
+      : [...historique, { date: new Date().toISOString(), action: `Transmis à ${targets.join(", ")}` }],
+    notifications: notifications.length > 0 ? notifications : alreadySameTarget ? existingTransmission?.notifications : [],
   };
 
   await prisma.contravention.update({
     where: { id: contraventionId },
-    data: { societe: targetSociete, visibleClient: true, transmissionClient: transmissionClient as unknown as Prisma.InputJsonValue },
+    data: { societe: targets[0], societesDestinataires: targets, visibleClient: true, transmissionClient: transmissionClient as unknown as Prisma.InputJsonValue },
   });
 
   revalidatePath("/contraventions");
@@ -244,7 +249,7 @@ export async function resendFailedContraventionNotificationsAction(contravention
   const failedIds = existingTransmission.notifications.filter((n) => n.status === "echec").map((n) => n.userId);
   if (failedIds.length === 0) return;
 
-  const retried = await sendTransmissionNotifications(failedIds, existing.societe, existingTransmission.titre ?? "Contravention", existingTransmission.message ?? undefined);
+  const retried = await sendTransmissionNotifications(failedIds, existingTransmission.societes ?? [existing.societe], existingTransmission.titre ?? "Contravention", existingTransmission.message ?? undefined);
   const retriedIds = new Set(retried.map((r) => r.userId));
   const notifications = [...existingTransmission.notifications.filter((n) => !retriedIds.has(n.userId)), ...retried];
 
@@ -345,7 +350,7 @@ export async function updateConductorClientAction(id: string, fd: FormData) {
   const societe = await requireSociete();
 
   const c = await prisma.contravention.findFirst({
-    where: { id, societe, visibleClient: true },
+    where: { id, ...clientDocumentFilter(societe) },
   });
   if (!c) notFound();
 
@@ -370,7 +375,7 @@ export async function clientMarkDenonciationAction(id: string) {
   const societe = await requireSociete();
 
   const c = await prisma.contravention.findFirst({
-    where: { id, societe, visibleClient: true },
+    where: { id, ...clientDocumentFilter(societe) },
   });
   if (!c) notFound();
 
@@ -389,7 +394,7 @@ export async function clientMarkPaymentAction(id: string) {
   const societe = await requireSociete();
 
   const c = await prisma.contravention.findFirst({
-    where: { id, societe, visibleClient: true },
+    where: { id, ...clientDocumentFilter(societe) },
   });
   if (!c) notFound();
 
