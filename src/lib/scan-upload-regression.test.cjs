@@ -10,7 +10,7 @@ function setup(duplicate = false) {
   const saved = [];
   let ocrCalls = 0;
   const dependencies = {
-    'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) }, after: () => {} },
     '@/lib/prisma': { prisma: { emailScan: {
       findFirst: async () => duplicate ? { id: 'existing' } : null,
       create: async ({ data }) => { saved.push(data); return { id: 'new-scan' }; },

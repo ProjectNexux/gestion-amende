@@ -15,3 +15,8 @@ test-amende.png
 .vercel
 .env*
 .vscode/
+
+# Local generated artifacts and customer documents
+output/
+*.tsbuildinfo
+!.env.example

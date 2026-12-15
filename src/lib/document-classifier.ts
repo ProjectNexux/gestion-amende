@@ -8,6 +8,10 @@
  */
 
 export type DocumentType =
+  | "urssaf"
+  | "satd"
+  | "cession_creance"
+  | "avis_cotisation"
   | "contravention"
   | "mise_en_demeure"
   | "retard_paiement"
@@ -162,6 +166,9 @@ export function classifyDocument(ocrText: string): { type: DocumentType; score: 
   const contraventionScore = CONTRAVENTION_HINTS.reduce((n, re) => n + (re.test(lower) ? 1 : 0), 0);
   if (contraventionScore > 0) return { type: "contravention", score: contraventionScore };
 
+  if (/saisie\s+administrative\s+[àa]\s+tiers\s+d[ée]tenteur|\bsatd\b/i.test(ocrText)) return { type: "satd", score: 2 };
+  if (/cession\s+de\s+cr[ée]ance/i.test(ocrText)) return { type: "cession_creance", score: 2 };
+  if (/avis\s+de\s+cotisation/i.test(ocrText) && !/mise\s+en\s+demeure/i.test(ocrText)) return { type: /urssaf/i.test(ocrText) ? "urssaf" : "avis_cotisation", score: 2 };
   const miseEnDemeureScore = MISE_EN_DEMEURE_HINTS.reduce((n, re) => n + (re.test(lower) ? 1 : 0), 0);
   if (miseEnDemeureScore > 0) return { type: "mise_en_demeure", score: miseEnDemeureScore };
 

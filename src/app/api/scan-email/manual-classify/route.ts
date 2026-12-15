@@ -1,3 +1,4 @@
+import { serverOcr } from "@/lib/server-ocr";
 import { documentSaveError } from "@/lib/document-save-error";
 import { NextRequest, NextResponse } from "next/server";
 import { getUserId, isAdminSession, requireSociete } from "@/lib/auth";
@@ -7,6 +8,7 @@ import { commitDocumentAnalysis, type DocumentFields } from "@/lib/document-impo
 import { groupScansByBundle, mergePdfBuffers, sortScansByPart } from "@/lib/scan-bundles";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const ownerSociete = await requireSociete();
@@ -30,12 +32,17 @@ export async function POST(req: NextRequest) {
   const scans = await prisma.emailScan.findMany({
     where: { id: { in: scanIds }, ...(await getVisibleSocieteFilter()) },
     orderBy: { createdAt: "asc" },
+    select: { id: true, messageId: true, fileName: true, fileMime: true, fileSize: true, receivedAt: true, createdAt: true, ocrText: true },
   });
   if (scans.length === 0) {
     return NextResponse.json({ error: "Aucun scan sélectionné." }, { status: 404 });
   }
 
-  const bundles = groupScansByBundle(scans);
+  const scansWithBytes = await Promise.all(scans.map(async scan => {
+    const rows = await prisma.$queryRaw<{ fileData: Buffer }[]>`SELECT "fileData" FROM "EmailScan" WHERE id=${scan.id}`;
+    return { ...scan, fileData: rows[0].fileData };
+  }));
+  const bundles = groupScansByBundle(scansWithBytes);
   const selected = bundles.flatMap((bundle) => bundle.scans);
   const selectedById = new Map(selected.map((scan) => [scan.id, scan]));
   const sortedScans = orderedIds
@@ -62,6 +69,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    let ocrText = sourceScans.map(scan => scan.ocrText ?? "").join("\n\n");
+    if (finalType === "contravention" && ocrText.replace(/\s/g, "").length < 10) {
+      ocrText = await serverOcr(mergedPdf, sourceScan.fileMime);
+      await prisma.emailScan.updateMany({ where: { id: { in: scanIds } }, data: { ocrText } });
+    }
     const result = await commitDocumentAnalysis(sourceScan.id, ownerSociete, {
       scanIds,
       finalType,
@@ -76,7 +88,7 @@ export async function POST(req: NextRequest) {
         fileSize: mergedPdf.length,
         fileData: mergedPdf,
         receivedAt: sourceScan.receivedAt,
-        ocrText: sourceScan.ocrText,
+        ocrText,
       },
       manualClassifiedByUserId: userId,
       manualClassificationNote,

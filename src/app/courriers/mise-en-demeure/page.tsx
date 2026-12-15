@@ -1,3 +1,5 @@
+import { TransmettreClientButton } from "@/components/TransmettreClientModal";
+import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { Eye, MoreHorizontal, Search, Scale } from "lucide-react";
@@ -187,6 +189,7 @@ export default async function MiseEnDemeurePage({
                 <td className="p-3"><Badge tone={d.origine === "manuel" ? "neutral" : "info"}>{origineLabel(d.origine)}</Badge></td>
                 <td className="p-3">
                   <div className="flex items-center justify-end gap-1">
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

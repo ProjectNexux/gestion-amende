@@ -29,26 +29,26 @@ export default async function ClientLayout({ children }: { children: React.React
 
       <div className="min-w-0 flex-1">
         {impersonating && (
-          <div className="flex items-center justify-between bg-amber-500 px-6 py-2 text-sm text-white">
+          <div className="flex flex-col items-start justify-between gap-2 bg-amber-500 px-4 py-3 text-sm text-white sm:flex-row sm:items-center sm:px-6">
             <span>Vous consultez l&apos;espace de <strong>{societe}</strong> en tant qu&apos;administrateur.</span>
             <form action={stopImpersonationAction}>
-              <button type="submit" className="rounded-md bg-white/20 px-3 py-1 font-medium hover:bg-white/30">
+              <button type="submit" className="min-h-11 rounded-md bg-white/20 px-3 py-2 font-medium hover:bg-white/30">
                 Revenir à l&apos;administration
               </button>
             </form>
           </div>
         )}
-        <header className="flex items-center justify-between border-b border-teal-100 bg-white/90 px-8 py-4 backdrop-blur-sm">
-          <div>
+        <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-teal-100 bg-white/90 px-4 py-4 backdrop-blur-sm sm:px-6 lg:px-8">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-teal-600">Portail société</p>
-            <h1 className="text-lg font-semibold text-slate-900">{societe}</h1>
+            <h1 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{societe}</h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <NotificationBell />
             <ClientHeaderMenu societe={societe} />
           </div>
         </header>
-        <main className="mx-auto max-w-6xl p-6 lg:p-8">{children}</main>
+        <main className="mx-auto min-w-0 max-w-6xl p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

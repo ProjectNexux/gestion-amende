@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { redirect, notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { logOrganizationActivity } from "@/lib/org-scope";
 
@@ -12,7 +12,8 @@ export async function acceptOrganizationInvitationAction(token: string, fd: Form
   const confirmation = (fd.get("confirmation") as string) ?? "";
 
   const invitation = await prisma.organizationInvitation.findUnique({ where: { token } });
-  if (!invitation || invitation.acceptedAt || invitation.expiresAt.getTime() < Date.now()) notFound();
+  if (invitation?.acceptedAt) redirect("/login?setup=1");
+  if (!invitation || invitation.expiresAt.getTime() <= Date.now()) redirect(`/organisation-setup/${token}`);
 
   if (!prenom || !nom) {
     redirect(`/organisation-setup/${token}?error=name`);
@@ -33,15 +34,15 @@ export async function acceptOrganizationInvitationAction(token: string, fd: Form
   }
 
   const homeSociete = await prisma.societe.findFirst({ where: { organizationId: invitation.organizationId, isOrganizationHome: true } });
-  if (!homeSociete) notFound();
+  if (!homeSociete) redirect(`/organisation-setup/${token}?error=unavailable`);
 
-  await prisma.$transaction(async (tx) => {
+  const accepted = await prisma.$transaction(async (tx) => {
     // Claim the invitation in the same transaction as account creation.
     const claimed = await tx.organizationInvitation.updateMany({
       where: { id: invitation.id, token, acceptedAt: null, expiresAt: { gt: new Date() } },
       data: { acceptedAt: new Date() },
     });
-    if (claimed.count !== 1) notFound();
+    if (claimed.count !== 1) return false;
 
     await tx.user.create({
       data: {
@@ -57,7 +58,10 @@ export async function acceptOrganizationInvitationAction(token: string, fd: Form
         },
       },
     });
+    return true;
   });
+
+  if (!accepted) redirect(`/organisation-setup/${token}`);
 
   await logOrganizationActivity(invitation.organizationId, "invitation_acceptee", `${prenom} ${nom} (${invitation.email}) a rejoint l'organisation`);
 

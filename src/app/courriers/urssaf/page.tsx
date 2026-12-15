@@ -1,3 +1,5 @@
+import { TransmettreClientButton } from "@/components/TransmettreClientModal";
+import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { Eye, Search, Building2 } from "lucide-react";
@@ -42,7 +44,7 @@ export default async function UrssafPage({
 
   const [allItems, allSocietes] = await Promise.all([
     prisma.courrier.findMany({
-      where: { type: "mise_en_demeure", ...(await getVisibleSocieteFilter()) },
+      where: { type: { in: ["mise_en_demeure", "urssaf", "avis_cotisation"] }, ...(await getVisibleSocieteFilter()) },
       orderBy: { receivedAt: "desc" },
       select: COURRIER_LIST_SELECT,
     }),
@@ -62,7 +64,7 @@ export default async function UrssafPage({
   // reuses the exact same detection already computed for every mise en demeure (transmission.organisme).
   const rows = allItems
     .map((item) => ({ item, d: getMiseEnDemeureData(item.data) }))
-    .filter(({ d }) => d.transmission?.organisme === "URSSAF")
+    .filter(({ d, item }) => item.type === "urssaf" || d.transmission?.organisme === "URSSAF" || /urssaf/i.test(d.expediteur ?? ""))
     .map(({ item, d }) => {
       const clientNom = d.transmission?.clientDetecte ?? d.societeConcernee ?? item.societe;
       const email = clientNom ? emailBySociete.get(clientNom) ?? null : null;
@@ -175,6 +177,7 @@ export default async function UrssafPage({
                 <td className="p-3"><Badge tone={transmissionTone(transmissionStatut)}>{transmissionStatut}</Badge></td>
                 <td className="p-3 text-right">
                   <div className="flex items-center justify-end gap-1">
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}
@@ -185,7 +188,7 @@ export default async function UrssafPage({
                     >
                       <Eye size={15} />
                     </DocumentViewerTrigger>
-                    <Link href={`/courriers/mise-en-demeure/${item.id}`} className="text-xs font-medium text-blue-600 hover:underline">
+                    <Link href={item.type === "mise_en_demeure" ? `/courriers/mise-en-demeure/${item.id}` : `/courriers/${item.id}`} className="text-xs font-medium text-blue-600 hover:underline">
                       Ouvrir
                     </Link>
                   </div>

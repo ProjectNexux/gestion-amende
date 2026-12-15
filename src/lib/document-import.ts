@@ -1,7 +1,11 @@
+import { fineFields } from "@/lib/fine-fields";
+import type { Prisma } from "@prisma/client";
 import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { classifyDocument, detectSimpleExpediteur, isComptabiliteClassificationConfident, guessGenericDocumentNature, type DocumentType } from "@/lib/document-classifier";
 import { parseFine, findImmat, type ParsedFine } from "@/lib/fine-parser";
+import { scanFileName } from "@/lib/scan-file-name";
+import type { SocieteRecognition } from "@/lib/societe-detector";
 import { parseMiseEnDemeure } from "@/lib/mise-en-demeure-parser";
 import { parseFacture, parseImpot } from "@/lib/comptabilite-parser";
 import { parseSinistre } from "@/lib/sinistre-parser";
@@ -52,6 +56,9 @@ export function fileHash(data: Buffer): string {
 export function analyzeDocumentText(ocrText: string, societe: string, knownPlates: string[] = []): DocumentAnalysis {
   const classification = classifyDocument(ocrText);
 
+  if (["urssaf", "satd", "cession_creance", "avis_cotisation"].includes(classification.type)) {
+    return { type: classification.type, confidenceLabel: "Moyenne", confidenceScore: 0.7, fields: { expediteur: detectSimpleExpediteur(ocrText) } };
+  }
   if (classification.type === "mise_en_demeure") {
     const parsed = parseMiseEnDemeure(ocrText, societe);
     const label: ConfidenceLabel = parsed.statut === "Nouveau" ? (parsed.confiance.sens >= 0.8 ? "Élevée" : "Moyenne") : "Faible";
@@ -179,15 +186,7 @@ export function analyzeDocumentText(ocrText: string, societe: string, knownPlate
       type: "contravention",
       confidenceLabel: label,
       confidenceScore: fieldCount / 5,
-      fields: {
-        numAvis: parsed.numAvis ?? null,
-        dateInfraction: parsed.dateInfraction ?? null,
-        immatriculation: parsed.immatriculation ?? null,
-        natureInfraction: parsed.natureInfraction ?? null,
-        lieuInfraction: parsed.lieuInfraction ?? null,
-        montantAmende: parsed.montantAmende ?? null,
-        dateLimitePaiement: parsed.dateLimitePaiement ?? null,
-      },
+      fields: fineFields(parsed),
     };
   }
 
@@ -224,10 +223,10 @@ export async function findPotentialDuplicate(analysis: DocumentAnalysis, societe
   return null;
 }
 
-async function nextContraventionNumDossier(societe: string): Promise<string> {
+async function nextContraventionNumDossier(societe: string, client: Prisma.TransactionClient = prisma): Promise<string> {
   const year = new Date().getFullYear();
   const prefix = `PV-${year}-`;
-  const last = await prisma.contravention.findFirst({
+  const last = await client.contravention.findFirst({
     where: { societe, numDossier: { startsWith: prefix } },
     orderBy: { numDossier: "desc" },
   });
@@ -239,10 +238,10 @@ async function nextContraventionNumDossier(societe: string): Promise<string> {
   return `${prefix}${String(n).padStart(3, "0")}`;
 }
 
-async function nextSinistreReference(societe: string): Promise<string> {
+async function nextSinistreReference(societe: string, client: Prisma.TransactionClient = prisma): Promise<string> {
   const year = new Date().getFullYear();
   const prefix = `SIN-${year}-`;
-  const last = await prisma.sinistre.findFirst({
+  const last = await client.sinistre.findFirst({
     where: { societe, reference: { startsWith: prefix } },
     orderBy: { reference: "desc" },
   });
@@ -283,21 +282,26 @@ export async function commitDocumentAnalysis(
   ownerSociete: string,
   opts: {
     finalType: string;
+    automatic?: boolean;
     fields: DocumentFields;
     duplicate: DuplicateMatch;
     duplicateAction: DuplicateAction;
     targetSociete?: string;
+    societeRecognition?: SocieteRecognition;
     visibleClient?: boolean;
     scanIds?: string[];
     source?: CommitSource;
     manualClassifiedByUserId?: string | null;
     manualClassificationNote?: string | null;
   },
+  client: Prisma.TransactionClient = prisma,
 ): Promise<CommitResult> {
   const scanIds = [...new Set([scanId, ...(opts.scanIds ?? [])])];
-  const scans = await prisma.emailScan.findMany({ where: { id: { in: scanIds }, societe: ownerSociete } });
+  const scans = await client.emailScan.findMany({ where: { id: { in: scanIds }, societe: ownerSociete }, select: { id: true, societe: true, fileName: true, fileMime: true, fileSize: true, receivedAt: true, ocrText: true, origine: true } });
   if (scans.length === 0) throw new Error("Document introuvable.");
-  const scan = scans[0];
+  const bytes = opts.source?.fileData ?? (await client.$queryRaw<{ fileData: Buffer }[]>`SELECT "fileData" FROM "EmailScan" WHERE id = ${scans[0].id}`)[0]?.fileData;
+  if (!bytes?.length) throw new Error("Le fichier original est indisponible.");
+  const scan = { ...scans[0], fileData: bytes };
   const source = opts.source ?? {
     fileName: scan.fileName,
     fileMime: scan.fileMime,
@@ -308,13 +312,14 @@ export async function commitDocumentAnalysis(
   };
   const societe = opts.targetSociete ?? ownerSociete;
   const visibleClient = opts.visibleClient ?? false;
+  const courrierFileName = scanFileName({ ...scan, societe: opts.societeRecognition?.societe === null && societe === ownerSociete ? "Societe-a-identifier" : societe }, opts.finalType);
 
   const updateBundle = async (data: Record<string, unknown>) => {
     if (scanIds.length === 1) {
-      await prisma.emailScan.update({ where: { id: scanIds[0] }, data });
+      await client.emailScan.update({ where: { id: scanIds[0] }, data });
       return;
     }
-    await prisma.emailScan.updateMany({ where: { id: { in: scanIds } }, data });
+    await client.emailScan.updateMany({ where: { id: { in: scanIds } }, data });
   };
 
   if (opts.duplicate && opts.duplicateAction === "ignorer") {
@@ -336,7 +341,12 @@ export async function commitDocumentAnalysis(
     return { status: "linked", recordId: opts.duplicate.id, societe };
   }
 
-  const f = opts.fields;
+  const f = { ...opts.fields };
+  if (opts.finalType === "contravention") {
+    const detected = fineFields(parseFine(source.ocrText ?? scan.ocrText ?? ""));
+    for (const [key, value] of Object.entries(detected)) if ((f[key] === null || f[key] === undefined || f[key] === "") && value !== null) f[key] = value;
+    if (!f.dateReceptionAvis) f.dateReceptionAvis = source.receivedAt.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+  }
   const str = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? null : String(v));
   const num = (v: string | number | null | undefined) => {
     if (v === null || v === undefined || v === "") return null;
@@ -357,19 +367,24 @@ export async function commitDocumentAnalysis(
 
   switch (opts.finalType) {
     case "contravention": {
-      const numDossier = await nextContraventionNumDossier(societe);
+      const numDossier = await nextContraventionNumDossier(societe, client);
       let vehiculeId: string | null = null;
       const immat = str(f.immatriculation);
       if (immat) {
-        const vehicule = await prisma.vehicule.findFirst({ where: { societe, immatriculation: immat } });
+        const vehicule = await client.vehicule.findFirst({ where: { societe, immatriculation: immat } });
         if (vehicule) vehiculeId = vehicule.id;
       }
 
-      const contravention = await prisma.contravention.create({
+      const contravention = await client.contravention.create({
         data: {
           societe,
           numDossier,
           numAvis: str(f.numAvis),
+          dateReceptionAvis: str(f.dateReceptionAvis),
+          heureInfraction: str(f.heureInfraction),
+          vitesseConstatee: num(f.vitesseConstatee),
+          vitesseAutorisee: num(f.vitesseAutorisee),
+          pointsRetires: num(f.pointsRetires),
           dateInfraction: str(f.dateInfraction),
           natureInfraction: str(f.natureInfraction),
           lieuInfraction: str(f.lieuInfraction),
@@ -377,18 +392,21 @@ export async function commitDocumentAnalysis(
           dateLimitePaiement: str(f.dateLimitePaiement),
           immatriculationOcr: immat,
           vehiculeId,
-          rawOcrText: scan.ocrText,
+          rawOcrText: source.ocrText ?? scan.ocrText,
           visibleClient,
         },
       });
-      await finalizeBundle({ status: "created", contraventionId: contravention.id });
+      await finalizeBundle({ status: "created", contraventionId: contravention.id, parsedData: JSON.stringify({
+        ...f, societeRecognition: opts.societeRecognition,
+        ...(source.ocrText ?? scan.ocrText ? { fineExtractionVersion: 2 } : {}),
+      }) });
       return { status: "created", recordId: contravention.id, redirectPath: `/contraventions/${contravention.id}`, societe };
     }
 
     case "mise_en_demeure": {
       const expediteur = str(f.expediteur);
       const organisme = detectOrganisme(ocrTextSafe(scan.ocrText), expediteur);
-      const societeExists = await prisma.societe.findUnique({ where: { nom: societe } });
+      const societeExists = await client.societe.findUnique({ where: { nom: societe } });
       const transmission = buildTransmission({
         organisme,
         societeConcernee: societeExists ? societe : null,
@@ -398,11 +416,11 @@ export async function commitDocumentAnalysis(
         actionLabel: "Import manuel confirmé par l'utilisateur",
       });
 
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "mise_en_demeure",
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           data: {
             expediteur,
             destinataire: str(f.destinataire),
@@ -421,7 +439,7 @@ export async function commitDocumentAnalysis(
             origine: "auto",
             transmission,
           },
-          fileName: source.fileName,
+          fileName: courrierFileName,
           fileMime: source.fileMime,
           fileSize: source.fileSize,
           fileData: source.fileData,
@@ -448,13 +466,13 @@ export async function commitDocumentAnalysis(
               reference: str(f.reference),
             };
 
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: opts.finalType,
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           data: { ...data, societeConcernee: societe, statutClassification: "Nouveau", origine: "auto", forward },
-          fileName: scan.fileName,
+          fileName: courrierFileName,
           fileMime: scan.fileMime,
           fileSize: scan.fileSize,
           fileData: scan.fileData,
@@ -473,15 +491,15 @@ export async function commitDocumentAnalysis(
 
     case "certificat_immatriculation": {
       const immatriculation = str(f.immatriculation);
-      if (!immatriculation) throw new Error("Immatriculation manquante — merci de la renseigner avant de valider.");
+      if (!immatriculation && !opts.automatic) throw new Error("Immatriculation manquante — merci de la renseigner avant de valider.");
 
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "certificat_immatriculation",
-          source: "IMPORT",
-          data: { immatriculation: normalizeImmatriculation(immatriculation) },
-          fileName: source.fileName,
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
+          data: { immatriculation: immatriculation ? normalizeImmatriculation(immatriculation) : null, statutClassification: immatriculation ? "Nouveau" : "À vérifier" },
+          fileName: courrierFileName,
           fileMime: source.fileMime,
           fileSize: source.fileSize,
           fileData: source.fileData,
@@ -495,14 +513,14 @@ export async function commitDocumentAnalysis(
 
     case "pub": {
       const classifiedAt = new Date();
-      const expiresAt = new Date(classifiedAt.getTime() + PUB_RETENTION_MINUTES * 60000);
-      const courrier = await prisma.courrier.create({
+      const expiresAt = opts.automatic ? null : new Date(classifiedAt.getTime() + PUB_RETENTION_MINUTES * 60000);
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "pub",
-          source: "IMPORT",
-          data: { expediteur: str(f.expediteur), classifiedAt: classifiedAt.toISOString(), conserve: false },
-          fileName: source.fileName,
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
+          data: { expediteur: str(f.expediteur), classifiedAt: classifiedAt.toISOString(), conserve: !!opts.automatic },
+          fileName: courrierFileName,
           fileMime: source.fileMime,
           fileSize: source.fileSize,
           fileData: source.fileData,
@@ -515,11 +533,11 @@ export async function commitDocumentAnalysis(
     }
 
     case "retard_paiement": {
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "retard_paiement",
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           data: {
             beneficiaire: null,
             debiteur: null,
@@ -529,7 +547,7 @@ export async function commitDocumentAnalysis(
             dateEcheance: str(f.echeance),
             statutPaiement: "Non payé",
           },
-          fileName: scan.fileName,
+          fileName: courrierFileName,
           fileMime: scan.fileMime,
           fileSize: scan.fileSize,
           fileData: scan.fileData,
@@ -542,8 +560,8 @@ export async function commitDocumentAnalysis(
     }
 
     case "sinistre": {
-      const reference = await nextSinistreReference(societe);
-      const sinistre = await prisma.sinistre.create({
+      const reference = await nextSinistreReference(societe, client);
+      const sinistre = await client.sinistre.create({
         data: {
           reference,
           societe,
@@ -555,22 +573,22 @@ export async function commitDocumentAnalysis(
           dateReception: source.receivedAt,
         },
       });
-      await prisma.sinistreHistorique.create({
+      await client.sinistreHistorique.create({
         data: { sinistreId: sinistre.id, action: "document_recu", details: `Document importé manuellement (${scan.fileName})`, acteur: societe },
       });
       if (scan.ocrText) {
-        await prisma.sinistreHistorique.create({
+        await client.sinistreHistorique.create({
           data: { sinistreId: sinistre.id, action: "extraction", details: "Informations extraites automatiquement du document (OCR)", acteur: societe },
         });
       }
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "sinistre",
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           sinistreId: sinistre.id,
           data: {},
-          fileName: scan.fileName,
+          fileName: courrierFileName,
           fileMime: scan.fileMime,
           fileSize: scan.fileSize,
           fileData: scan.fileData,
@@ -583,14 +601,18 @@ export async function commitDocumentAnalysis(
     }
 
     case "permis_conduire":
-    case "carte_identite": {
-      const courrier = await prisma.courrier.create({
+    case "carte_identite":
+    case "urssaf":
+    case "satd":
+    case "cession_creance":
+    case "avis_cotisation": {
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: opts.finalType,
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           data: { ...f },
-          fileName: source.fileName,
+          fileName: courrierFileName,
           fileMime: source.fileMime,
           fileSize: source.fileSize,
           fileData: source.fileData,
@@ -604,17 +626,17 @@ export async function commitDocumentAnalysis(
 
     case "inconnu":
     default: {
-      const courrier = await prisma.courrier.create({
+      const courrier = await client.courrier.create({
         data: {
           societe,
           type: "document",
-          source: "IMPORT",
+          source: opts.automatic && scan.origine !== "manuel" ? "EMAIL_SCAN" : "IMPORT",
           data: {
-            statutClassification: "À classer",
+            statutClassification: opts.automatic ? "À vérifier" : "À classer",
             typeDetecte: str(f.typeDetecte),
             expediteur: str(f.expediteur),
           },
-          fileName: scan.fileName,
+          fileName: courrierFileName,
           fileMime: scan.fileMime,
           fileSize: scan.fileSize,
           fileData: scan.fileData,

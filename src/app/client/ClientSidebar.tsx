@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, FileWarning, FolderOpen, Send, Star, UserCircle, LogOut, LifeBuoy, Building2, type LucideIcon } from "lucide-react";
+import { Users, LayoutDashboard, FileWarning, FolderOpen, Send, Star, UserCircle, LogOut, LifeBuoy, Building2, type LucideIcon } from "lucide-react";
 import { useSidebarHover } from "@/lib/useSidebarHover";
 import type { ClientNavSection } from "./nav-config";
 
 const ICONS: Record<string, LucideIcon> = {
+  Users,
   LayoutDashboard,
   FileWarning,
   FolderOpen,
@@ -36,7 +37,7 @@ export function ClientSidebar({ societe, sections }: { societe: string; sections
           expanded ? "w-64 shadow-[8px_0_28px_-6px_rgba(0,0,0,0.35)]" : "w-[72px]"
         }`}
       >
-        <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-4">
+        <div className="flex h-[72px] shrink-0 items-center gap-2.5 border-b border-white/10 px-4 py-4">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-teal-500 text-slate-900 shadow-sm">
             <Building2 size={17} />
           </div>
@@ -51,8 +52,8 @@ export function ClientSidebar({ societe, sections }: { societe: string; sections
         <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
           {sections.map((section, idx) => (
             <div key={section.label ?? idx}>
-              {!collapsed && section.label && (
-                <p className="sidebar-label px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              {section.label && (
+                <p aria-hidden={collapsed} className={`h-6 px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${collapsed ? "invisible" : ""}`}>
                   {section.label}
                 </p>
               )}
@@ -61,10 +62,10 @@ export function ClientSidebar({ societe, sections }: { societe: string; sections
                   const Icon = ICONS[item.icon];
                   const active = item.href === "/client" ? pathname === "/client" : pathname.startsWith(item.href);
                   const linkClassName =
-                    "flex items-center gap-3 rounded-full px-3 py-2 text-sm font-medium transition " +
+                    "flex min-h-11 items-center gap-3 rounded-full px-3 py-2 text-sm font-medium transition " +
                     (active ? "bg-teal-500 text-slate-900 shadow-sm" : "text-slate-300 hover:bg-white/10 hover:text-white");
                   return (
-                    <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined} className={linkClassName}>
+                    <Link key={item.href} aria-label={item.label} aria-current={active ? "page" : undefined} href={item.href} title={collapsed ? item.label : undefined} className={linkClassName}>
                       {Icon && <Icon size={17} className={"shrink-0 " + (active ? "text-slate-900" : "text-slate-400")} />}
                       {!collapsed && <span className="sidebar-label truncate">{item.label}</span>}
                     </Link>

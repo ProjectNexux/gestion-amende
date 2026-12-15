@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { acceptOrganizationInvitationAction } from "./actions";
@@ -20,7 +21,20 @@ export default async function OrganisationSetupPage({
   const error = Array.isArray(sp.error) ? sp.error[0] : sp.error;
 
   const invitation = await prisma.organizationInvitation.findUnique({ where: { token }, include: { organization: true } });
-  if (!invitation || invitation.acceptedAt || invitation.expiresAt.getTime() < Date.now()) notFound();
+  if (invitation?.acceptedAt) redirect("/login?setup=1");
+  if (!invitation || invitation.expiresAt.getTime() <= Date.now() || error === "unavailable") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#f6f7fb] p-4">
+        <div className="card w-full max-w-md space-y-4 p-6 text-center">
+          <h1 className="text-xl font-semibold text-slate-900">Invitation indisponible</h1>
+          <p className="text-sm text-slate-600">
+            Demandez un nouveau lien à la personne qui vous a invité. Si votre compte est déjà créé, vous pouvez vous connecter.
+          </p>
+          <Link href="/login" className="btn-primary inline-flex">Se connecter</Link>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f6f7fb] p-4">

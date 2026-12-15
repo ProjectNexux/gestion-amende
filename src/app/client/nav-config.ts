@@ -16,6 +16,7 @@ export const CLIENT_NAV_SECTIONS: ClientNavSection[] = [
     items: [
       { href: "/client/courriers", label: "Mes documents", icon: "FolderOpen" },
       { href: "/client/contraventions", label: "Mes contraventions", icon: "FileWarning" },
+      { href: "/client/conducteurs", label: "Mes conducteurs", icon: "Users" },
       { href: "/client/documents-envoyes", label: "Documents envoyés", icon: "Send" },
       { href: "/client/favoris", label: "Favoris", icon: "Star" },
     ],

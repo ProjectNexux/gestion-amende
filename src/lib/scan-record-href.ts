@@ -1,4 +1,4 @@
-export function getEmailScanRecordHref(scan: { contraventionId?: string | null; courrierId?: string | null; courrierType?: string | null }): string {
+export function getEmailScanRecordHref(scan: { contraventionId?: string | null; courrierId?: string | null; courrierType?: string | null; sinistreId?: string | null }): string {
   if (scan.contraventionId) return `/contraventions/${scan.contraventionId}`;
 
   if (scan.courrierId) {
@@ -11,7 +11,7 @@ export function getEmailScanRecordHref(scan: { contraventionId?: string | null; 
       retard_paiement: (id) => `/courriers/retards-paiement/${id}`,
       facture: (id) => `/comptabilite/factures/${id}`,
       impot: (id) => `/comptabilite/impots/${id}`,
-      sinistre: (id) => `/courriers/sinistres/${id}`,
+      sinistre: () => scan.sinistreId ? `/courriers/sinistres/${scan.sinistreId}` : `/courriers/${scan.courrierId}`,
       permis_conduire: (id) => `/courriers/${id}`,
       carte_identite: (id) => `/courriers/${id}`,
       cession_creance: (id) => `/courriers/${id}`,

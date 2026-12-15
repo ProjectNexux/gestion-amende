@@ -1,169 +1,115 @@
-import { prisma } from "@/lib/prisma";
 import Link from "next/link";
-import { Eye, Paperclip, Inbox } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Eye, Inbox, SlidersHorizontal } from "lucide-react";
+import { prisma } from "@/lib/prisma";
 import { requireSociete, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
-import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
-import { Badge, documentTypeTone } from "@/components/ui/Badge";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { courrierTypeLabel, courrierSourceLabel, getMiseEnDemeureData, getPubData, pubMinutesRemaining, COURRIER_LIST_SELECT } from "@/lib/courriers";
+import { getDocumentInbox, RECEIVING_SCANS, reviewHref } from "@/lib/document-inbox";
+import { COURRIER_TREATMENT_FILTERS, courrierTreatmentLabel } from "@/lib/courrier-treatment";
+import { courrierSourceLabel } from "@/lib/courriers";
 import { fmtDateTime } from "@/lib/utils";
-import { toggleCourrierVisibleClientAction } from "./actions";
-import { TransmettreClientButton } from "@/components/TransmettreClientModal";
-import { HelpHint } from "@/components/ui/HelpHint";
-import type { TransmissionClientInfo } from "./actions";
+import { Badge } from "@/components/ui/Badge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
+import { InboxRefresh } from "./InboxRefresh";
 
-export const dynamic = "force-dynamic";
+const PAGE_SIZE = 30;
+const UNKNOWN_COMPANY = "__a_identifier__";
+const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
 
-// Central, read-only log of every document received/added, whatever its type. Each row also
-// links to its type-specific page (e.g. Mise en demeure) when one exists.
-const DETAIL_PATH: Record<string, (id: string) => string> = {
-  certificat_immatriculation: (id) => `/courriers/certificats-immatriculation/${id}`,
-  mise_en_demeure: (id) => `/courriers/mise-en-demeure/${id}`,
-  retard_paiement: (id) => `/courriers/retards-paiement/${id}`,
-  pub: () => `/courriers/pub`,
-  facture: (id) => `/comptabilite/factures/${id}`,
-  impot: (id) => `/comptabilite/impots/${id}`,
-};
-
-export default async function CourriersPage() {
-  const societe = await requireSociete();
-  const isAdmin = await isAdminSession();
-
-  const items = await prisma.courrier.findMany({
-    where: await getVisibleSocieteFilter(),
-    orderBy: { receivedAt: "desc" },
-    select: COURRIER_LIST_SELECT,
-  });
+export default async function CourriersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSociete();
+  const [params, isAdmin, scope] = await Promise.all([searchParams, isAdminSession(), getVisibleSocieteFilter()]);
+  const [{ rows, companies }, incoming] = await Promise.all([
+    getDocumentInbox(scope),
+    isAdmin ? prisma.emailScan.count({ where: { ...scope, ...RECEIVING_SCANS } }) : 0,
+  ]);
+  const filter = COURRIER_TREATMENT_FILTERS.find(option => option.value === first(params.traitement))?.value ?? "tous";
+  const requestedCompany = first(params.societe);
+  const company = requestedCompany === UNKNOWN_COMPANY || companies.some(item => item.nom === requestedCompany) ? requestedCompany : undefined;
+  const companyRows = rows.filter(row => !company || (company === UNKNOWN_COMPANY ? row.needsCompany : row.societe === company));
+  const counts = { tous: companyRows.length, "non-traite": 0, partiel: 0, traite: 0 };
+  for (const row of companyRows) counts[row.status]++;
+  const filtered = filter === "tous" ? companyRows : companyRows.filter(row => row.status === filter);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const requestedPage = Number.parseInt(first(params.page) ?? "1", 10);
+  const page = Math.max(1, Math.min(pageCount, requestedPage || 1));
+  const items = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  function href(nextFilter = filter, target = company, nextPage = 1) {
+    const query = new URLSearchParams();
+    if (nextFilter !== "tous") query.set("traitement", nextFilter);
+    if (target) query.set("societe", target);
+    if (nextPage > 1) query.set("page", String(nextPage));
+    return "/courriers" + (query.size ? "?" + query.toString() : "");
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start gap-2">
+    <div className="space-y-5">
+      {isAdmin && <InboxRefresh active={incoming > 0} />}
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Tous les documents</h1>
-          <p className="text-sm text-slate-500">{items.length} document(s) reçu(s), tous types confondus</p>
+          <h1 className="text-3xl font-semibold tracking-tight">Tous les courriers</h1>
+          <p className="mt-1 text-sm text-slate-500">{rows.length} document{rows.length === 1 ? "" : "s"} classé{rows.length === 1 ? "" : "s"} dans votre espace.</p>
         </div>
-        <div className="mt-1">
-          <HelpHint
-            text="Utilisez le bouton « Transmettre au client » sur une ligne pour la rendre visible dans le portail de la société concernée. Le badge « Visible client » indique si c'est déjà fait."
-            guideHref="/aide/transmettre-un-document-au-client"
-          />
-        </div>
+        {isAdmin && <Link href="/courriers/traitement" className="btn-primary min-h-11 gap-2">Traiter les courriers <ArrowRight size={17} /></Link>}
+      </header>
+      {incoming > 0 && <Link href="/admin/scans?filter=to_review" className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-800"><ArrowDownToLine size={17} /> {incoming} scan{incoming === 1 ? "" : "s"} en cours de classement <ArrowRight size={15} className="ml-auto" /></Link>}
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-3">
+        <nav aria-label="Statut des courriers" className="flex flex-wrap gap-1">
+          {COURRIER_TREATMENT_FILTERS.map(option => (
+            <Link key={option.value} href={href(option.value)} aria-current={filter === option.value ? "page" : undefined}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium ${filter === option.value ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100"}`}>
+              {option.label}<span className="text-xs tabular-nums opacity-75">{counts[option.value]}</span>
+            </Link>
+          ))}
+        </nav>
+        <form action="/courriers" className="flex min-w-0 items-center gap-2">
+          {filter !== "tous" && <input type="hidden" name="traitement" value={filter} />}
+          <SlidersHorizontal size={16} aria-hidden="true" className="shrink-0 text-slate-500" />
+          <select key={company} name="societe" defaultValue={company ?? ""} className="field min-w-0" aria-label="Filtrer par société">
+            <option value="">Toutes les sociétés</option>
+            <option value={UNKNOWN_COMPANY}>Société à identifier</option>
+            {companies.map(item => <option key={item.nom}>{item.nom}</option>)}
+          </select>
+          <button type="submit" className="btn-secondary">Filtrer</button>
+        </form>
       </div>
-
-      <div className="table-shell">
-        <table className="w-full text-sm">
-          <thead className="table-head">
-            <tr>
-              <th className="p-3 text-left">Type</th>
-              <th className="p-3 text-left">Société</th>
-              <th className="p-3 text-left">Origine</th>
-              <th className="p-3 text-left">Date de réception</th>
-              <th className="p-3 text-left">Statut</th>
-              <th className="p-3 text-left">Pièce jointe</th>
-              {isAdmin && <th className="p-3 text-left">Visible client</th>}
-              <th className="p-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => {
-              const href = DETAIL_PATH[item.type]?.(item.id);
-              const statut = item.type === "mise_en_demeure" ? getMiseEnDemeureData(item.data).statut : null;
-              const pub = item.type === "pub" ? getPubData(item.data) : null;
-              const pubMinutes = pub ? pubMinutesRemaining(item.expiresAt) : null;
-              const typeDetecte =
-                item.type === "document" && item.data && typeof item.data === "object" && "typeDetecte" in item.data
-                  ? ((item.data as Record<string, unknown>).typeDetecte as string | null)
-                  : null;
+      <section className="card overflow-hidden" aria-label="Courriers reçus">
+        {items.length > 0 ? (
+          <ul className="divide-y divide-slate-100">
+            {items.map(item => {
+              const target = isAdmin ? reviewHref(item.kind, item.id) : item.detailHref;
               return (
-                <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">
-                    <div className="flex items-center gap-1.5">
-                      {href ? (
-                        <Link href={href}>
-                          <Badge tone={documentTypeTone(courrierTypeLabel(item.type))} className="hover:ring-2">{courrierTypeLabel(item.type)}</Badge>
-                        </Link>
-                      ) : (
-                        <Badge tone={documentTypeTone(courrierTypeLabel(item.type))}>{courrierTypeLabel(item.type)}</Badge>
-                      )}
-                      {pub && <Badge tone="neutral">Pub</Badge>}
+                <li key={item.kind + item.id} className="grid gap-3 px-4 py-4 hover:bg-slate-50/60 sm:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_auto] sm:items-center xl:px-5">
+                  <div className="min-w-0">
+                    <Link href={target} className="break-words text-sm font-semibold text-slate-900 hover:text-brand-700 hover:underline">{item.title}</Link>
+                    <p className="mt-1 truncate text-xs text-slate-500" title={item.fileName}>{item.fileName}</p>
+                    <p className="mt-1 text-xs text-slate-500">{courrierSourceLabel(item.source)} · {fmtDateTime(item.receivedAt)}</p>
+                  </div>
+                  <div className="min-w-0 text-sm">
+                    {item.needsCompany ? <span className="font-medium text-amber-700">Société à identifier</span> : <Link href={href(filter, item.societe)} className="break-words font-medium text-brand-700 hover:underline">{item.societe}</Link>}
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <Badge tone={item.status === "traite" ? "success" : item.status === "partiel" ? "warning" : "neutral"}>{courrierTreatmentLabel(item.status)}</Badge>
+                      {item.visible && <Badge tone="info">Visible client</Badge>}
                     </div>
-                    {pub && !pub.conserve && pubMinutes !== null && (
-                      <div className="mt-0.5 text-[11px] text-amber-600">Suppression automatique dans {pubMinutes} min</div>
-                    )}
-                    {typeDetecte && (
-                      <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-slate-500" title={typeDetecte}>{typeDetecte}</div>
-                    )}
-                  </td>
-                  <td className="p-3">{item.societe}</td>
-                  <td className="p-3">
-                    <Badge tone={item.source === "CLIENT" ? "info" : "neutral"}>{courrierSourceLabel(item.source)}</Badge>
-                  </td>
-                  <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
-                  <td className="p-3">{statut ? <Badge tone="neutral">{statut}</Badge> : "—"}</td>
-                  <td className="p-3">
-                    <span className="inline-flex items-center gap-1.5 text-slate-600">
-                      <Paperclip size={13} className="shrink-0 text-slate-400" />
-                      <span className="max-w-[200px] truncate" title={item.fileName}>{item.fileName}</span>
-                    </span>
-                  </td>
-                  {isAdmin && (
-                    <td className="p-3">
-                      <form action={toggleCourrierVisibleClientAction.bind(null, item.id, !item.visibleClient)}>
-                        <button
-                          type="submit"
-                          className={
-                            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition " +
-                            (item.visibleClient
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                              : "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100")
-                          }
-                          title="Visible par le client"
-                        >
-                          <span className={"h-1.5 w-1.5 rounded-full " + (item.visibleClient ? "bg-emerald-500" : "bg-slate-400")} />
-                          {item.visibleClient ? "Visible" : "Masquée"}
-                        </button>
-                      </form>
-                    </td>
-                  )}
-                  <td className="p-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <DocumentViewerTrigger
-                        fileUrl={`/api/courriers/${item.id}`}
-                        downloadUrl={`/api/courriers/${item.id}?download=1`}
-                        fileName={item.fileName}
-                        fileMime={item.fileMime}
-                        title="Visualiser"
-                        className="rounded-md p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                      >
-                        <Eye size={15} />
-                      </DocumentViewerTrigger>
-                      {isAdmin && (
-                        <TransmettreClientButton
-                          id={item.id}
-                          fileName={item.fileName}
-                          fileMime={item.fileMime}
-                          currentType={item.type}
-                          detectedSociete={item.societe}
-                          transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
-                          compact
-                        />
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                  </div>
+                  <div className="flex items-center gap-1.5 sm:justify-end">
+                    <DocumentViewerTrigger fileUrl={item.fileUrl} downloadUrl={item.fileUrl + "?download=1"} fileName={item.fileName} fileMime={item.fileMime}
+                      title="Visualiser" className="grid h-10 w-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100">
+                      <Eye size={17} aria-hidden="true" />
+                    </DocumentViewerTrigger>
+                    <Link href={target} className="btn-secondary min-h-10 gap-1.5">{isAdmin && item.status !== "traite" ? "Traiter" : "Ouvrir"} <ArrowRight size={15} /></Link>
+                  </div>
+                </li>
               );
             })}
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={isAdmin ? 7 : 6}>
-                  <EmptyState icon={Inbox} title="Aucun document pour le moment" description="Tous les courriers reçus ou ajoutés apparaîtront ici, quel que soit leur type." />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        ) : <EmptyState icon={Inbox} title="Aucun courrier" description={rows.length ? "Aucun document ne correspond à ces filtres." : "Les documents apparaissent ici après leur classement."} />}
+      </section>
+      {pageCount > 1 && <nav aria-label="Pagination des courriers" className="flex flex-wrap items-center justify-end gap-3 text-sm text-slate-600">
+        {page > 1 && <Link href={href(filter, company, page - 1)} className="btn-secondary">Précédente</Link>}
+        <span>Page {page} sur {pageCount}</span>
+        {page < pageCount && <Link href={href(filter, company, page + 1)} className="btn-secondary">Suivante</Link>}
+      </nav>}
     </div>
   );
 }

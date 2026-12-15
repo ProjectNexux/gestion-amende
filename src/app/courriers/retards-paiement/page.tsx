@@ -1,3 +1,5 @@
+import { TransmettreClientButton } from "@/components/TransmettreClientModal";
+import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { requireSociete, isAdminSession } from "@/lib/auth";
@@ -51,6 +53,7 @@ export default async function RetardsPaiementPage() {
               <th className="p-3 text-right">Montant dû</th>
               <th className="p-3 text-right">Reste à payer</th>
               <th className="p-3 text-left">Statut</th>
+              <th className="p-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -69,12 +72,13 @@ export default async function RetardsPaiementPage() {
                   <td className="p-3 text-right">{fmtMoneyCents(d.montantDu)}</td>
                   <td className="p-3 text-right font-medium">{fmtMoneyCents(resteAPayer(d))}</td>
                   <td className="p-3"><StatusBadge status={d.statutPaiement ?? "Non payé"} /></td>
+                  <td className="p-3">{isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}</td>
                 </tr>
               );
             })}
             {items.length === 0 && (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={8}>
                   <EmptyState icon={ClockAlert} title="Aucun retard de paiement" description="Les relances et retards de paiement détectés ou ajoutés manuellement apparaîtront ici." />
                 </td>
               </tr>

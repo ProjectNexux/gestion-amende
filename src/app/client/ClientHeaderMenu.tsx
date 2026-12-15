@@ -26,16 +26,18 @@ export function ClientHeaderMenu({ societe }: { societe: string }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2.5 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 shadow-sm transition hover:bg-slate-50"
+        aria-label={`Menu du compte de ${societe}`}
+        aria-expanded={open}
+        className="flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 shadow-sm transition hover:bg-slate-50"
       >
         <span className="grid h-7 w-7 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">
           {initials(societe)}
         </span>
-        <span className="min-w-0 text-left">
+        <span className="hidden min-w-0 max-w-[180px] text-left sm:block">
           <span className="block truncate text-sm font-medium leading-tight text-slate-800">{societe}</span>
           <span className="block text-[11px] leading-tight text-slate-400">Compte client</span>
         </span>
-        <ChevronDown size={15} className="shrink-0 text-slate-400" />
+        <ChevronDown size={15} className="hidden shrink-0 sm:block text-slate-400" />
       </button>
 
       {open && (

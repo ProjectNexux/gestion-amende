@@ -1,5 +1,6 @@
 "use server";
 
+import { persistFineTransmission } from "@/lib/fine-transmission";
 import { clientDocumentFilter, transmissionTargets } from "@/lib/client-document-access";
 
 import { prisma } from "@/lib/prisma";
@@ -139,20 +140,22 @@ export async function updateContraventionAction(id: string, fd: FormData) {
       immatriculationOcr: immat,
       vehiculeId,
       conducteurId,
-      statutDenonciation: getStr(fd, "statutDenonciation"),
-      dateDenonciation: getStr(fd, "dateDenonciation"),
-      modeDenonciation: getStr(fd, "modeDenonciation"),
-      numDenonciationAntai: getStr(fd, "numDenonciationAntai"),
-      statutPaiement: getStr(fd, "statutPaiement"),
-      datePaiement: getStr(fd, "datePaiement"),
-      payePar: getStr(fd, "payePar"),
-      observations: getStr(fd, "observations"),
+      ...(fd.has("statutDenonciation") ? { statutDenonciation: getStr(fd, "statutDenonciation") } : {}),
+      ...(fd.has("dateDenonciation") ? { dateDenonciation: getStr(fd, "dateDenonciation") } : {}),
+      ...(fd.has("modeDenonciation") ? { modeDenonciation: getStr(fd, "modeDenonciation") } : {}),
+      ...(fd.has("numDenonciationAntai") ? { numDenonciationAntai: getStr(fd, "numDenonciationAntai") } : {}),
+      ...(fd.has("statutPaiement") ? { statutPaiement: getStr(fd, "statutPaiement") } : {}),
+      ...(fd.has("datePaiement") ? { datePaiement: getStr(fd, "datePaiement") } : {}),
+      ...(fd.has("payePar") ? { payePar: getStr(fd, "payePar") } : {}),
+      ...(fd.has("observations") ? { observations: getStr(fd, "observations") } : {}),
     },
   });
 
   revalidatePath("/contraventions");
   revalidatePath(`/contraventions/${id}`);
   revalidatePath("/");
+  revalidatePath("/client/contraventions");
+  revalidatePath(`/client/contraventions/${id}`);
 }
 
 export async function deleteContraventionAction(id: string) {
@@ -189,52 +192,35 @@ export async function toggleVisibleClientAction(id: string, next: boolean) {
 export async function transmitContraventionToClientAction(
   contraventionId: string,
   targetSociete: string | string[],
-  opts: { titre?: string; message?: string; recipientUserIds?: string[]; notifyByEmail?: boolean } = {}
+  opts: { titre?: string; message?: string; recipientUserIds?: string[]; notifyByEmail?: boolean; onlyIfUnsent?: boolean } = {}
 ) {
-  const isAdmin = await isAdminSession();
-  if (!isAdmin) notFound();
-
-  const targets = transmissionTargets(targetSociete);
-  for (const name of targets) {
-    if (!(await isSocieteVisible(name))) throw new Error("Société introuvable.");
+  if (!(await isAdminSession())) return { success: false as const, error: "Accès refusé." };
+  try {
+    const targets = transmissionTargets(targetSociete);
+    for (const name of targets) if (!(await isSocieteVisible(name))) return { success: false as const, error: "Société destinataire introuvable." };
+    const result = await persistFineTransmission(prisma, contraventionId, targets, await getVisibleSocieteFilter(), opts);
+    if (result.skipped) return { success: true as const, skipped: true, numDossier: result.numDossier, renumbered: false, notificationWarning: undefined };
+    let notificationWarning: string | undefined;
+    if (opts.notifyByEmail && opts.recipientUserIds?.length) {
+      try {
+        const notifications = await sendTransmissionNotifications(opts.recipientUserIds, targets, result.transmission.titre ?? result.numDossier, opts.message ?? undefined, { contraventionId });
+        await prisma.contravention.updateMany({
+          where: { id: contraventionId, transmissionClient: { path: ["transmisAt"], equals: result.transmission.transmisAt } },
+          data: { transmissionClient: { ...result.transmission, notifications } as unknown as Prisma.InputJsonValue },
+        });
+        if (notifications.some(notification => notification.status === "echec")) notificationWarning = "La contravention est disponible dans le portail client, mais certaines notifications e-mail ont échoué. Vous pouvez les renvoyer depuis ce dossier.";
+      } catch {
+        notificationWarning = "La contravention est bien disponible dans le portail client. L’envoi du mail n’a pas pu être confirmé ; vérifiez avant de le renvoyer.";
+      }
+    }
+    revalidatePath("/contraventions"); revalidatePath(`/contraventions/${contraventionId}`);
+    revalidatePath("/admin/scans"); revalidatePath("/client"); revalidatePath("/client/contraventions");
+    return { success: true as const, numDossier: result.numDossier, renumbered: result.renumbered, notificationWarning };
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN";
+    console.error("[PV-TRANSMISSION]", code);
+    return { success: false as const, error: error instanceof Error && error.message === "FINE_NOT_FOUND" ? "Contravention introuvable dans votre organisation." : "La transmission n’a pas pu être confirmée. Vérifiez l’état du dossier avant de réessayer." };
   }
-
-  const existing = await prisma.contravention.findFirst({ where: { id: contraventionId, ...(await getVisibleSocieteFilter()) }, select: { transmissionClient: true, visibleClient: true, numDossier: true } });
-  if (!existing) notFound();
-
-  const existingTransmission = existing.transmissionClient as TransmissionClientInfo | null;
-  const alreadySameTarget = JSON.stringify([...(existingTransmission?.societes ?? [existingTransmission?.societe])].sort()) === JSON.stringify([...targets].sort()) && existing.visibleClient;
-  const historique = existingTransmission?.historique ?? [];
-  const titre = opts.titre ?? existingTransmission?.titre ?? existing.numDossier;
-
-  const notifications =
-    opts.notifyByEmail && opts.recipientUserIds?.length
-      ? await sendTransmissionNotifications(opts.recipientUserIds, targets, titre, opts.message ?? undefined)
-      : [];
-
-  const transmissionClient: TransmissionClientInfo = {
-    societe: targets[0],
-    societes: targets,
-    transmisAt: new Date().toISOString(),
-    transmisPar: "Admin",
-    titre,
-    message: opts.message ?? existingTransmission?.message ?? null,
-    statutConsultation: alreadySameTarget ? existingTransmission!.statutConsultation : "Non consulté",
-    historique: alreadySameTarget
-      ? historique
-      : [...historique, { date: new Date().toISOString(), action: `Transmis à ${targets.join(", ")}` }],
-    notifications: notifications.length > 0 ? notifications : alreadySameTarget ? existingTransmission?.notifications : [],
-  };
-
-  await prisma.contravention.update({
-    where: { id: contraventionId },
-    data: { societe: targets[0], societesDestinataires: targets, visibleClient: true, transmissionClient: transmissionClient as unknown as Prisma.InputJsonValue },
-  });
-
-  revalidatePath("/contraventions");
-  revalidatePath(`/contraventions/${contraventionId}`);
-  revalidatePath("/client");
-  revalidatePath("/client/contraventions");
 }
 
 export async function resendFailedContraventionNotificationsAction(contraventionId: string) {
@@ -249,7 +235,7 @@ export async function resendFailedContraventionNotificationsAction(contravention
   const failedIds = existingTransmission.notifications.filter((n) => n.status === "echec").map((n) => n.userId);
   if (failedIds.length === 0) return;
 
-  const retried = await sendTransmissionNotifications(failedIds, existingTransmission.societes ?? [existing.societe], existingTransmission.titre ?? "Contravention", existingTransmission.message ?? undefined);
+  const retried = await sendTransmissionNotifications(failedIds, existingTransmission.societes ?? [existing.societe], existingTransmission.titre ?? "Contravention", existingTransmission.message ?? undefined, { contraventionId });
   const retriedIds = new Set(retried.map((r) => r.userId));
   const notifications = [...existingTransmission.notifications.filter((n) => !retriedIds.has(n.userId)), ...retried];
 

@@ -1,3 +1,5 @@
+import { TransmettreClientButton } from "@/components/TransmettreClientModal";
+import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { Eye, Plus, Landmark } from "lucide-react";
@@ -70,6 +72,7 @@ export default async function ImpotsPage() {
                   <td className="p-3"><Badge tone={d.origine === "manuel" ? "info" : "neutral"}>{origineLabel(d.origine)}</Badge></td>
                   <td className="p-3"><Badge tone={forwardStatutTone(d.forward?.statut)}>{d.forward?.statut ?? "Non transmis"}</Badge></td>
                   <td className="p-3 text-right">
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

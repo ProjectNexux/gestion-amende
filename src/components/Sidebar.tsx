@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Car,
+  FolderOpen,
   Users,
   FileWarning,
   LayoutGrid,
@@ -51,7 +52,6 @@ type NavSection = {
 };
 
 const ICON = { size: 18, strokeWidth: 1.75 } as const;
-const COLLAPSED_LINKS = new Set(["/", "/admin/scans", "/courriers/a-transmettre", "/courriers"]);
 
 const NAV_SECTIONS: NavSection[] = [
   {
@@ -60,7 +60,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/", label: "Vue d'ensemble", icon: <LayoutGrid {...ICON} />, match: (p) => p === "/" },
       { href: "/admin/scans", label: "Documents reçus", icon: <Inbox {...ICON} />, match: (p) => p.startsWith("/admin/scans") },
       { href: "/courriers/a-transmettre", label: "Dossiers à transmettre", icon: <Send {...ICON} />, match: (p) => p.startsWith("/courriers/a-transmettre") },
-      { href: "/courriers", label: "Tous les courriers", icon: <Mail {...ICON} />, match: (p) => p === "/courriers" },
+      { href: "/courriers", label: "Tous les courriers", icon: <Mail {...ICON} />, match: (p) => p === "/courriers" || p.startsWith("/courriers/traitement") },
     ],
   },
   {
@@ -87,13 +87,6 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    label: "Comptabilité",
-    items: [
-      { href: "/comptabilite/factures", label: "Factures", icon: <ReceiptEuro {...ICON} />, match: (p) => p.startsWith("/comptabilite/factures") },
-      { href: "/comptabilite/impots", label: "Impôts", icon: <Landmark {...ICON} />, match: (p) => p.startsWith("/comptabilite/impots") },
-    ],
-  },
-  {
     label: "Outils",
     items: [
       { href: "/aide", label: "Aide et assistance", icon: <LifeBuoy {...ICON} />, match: (p) => p.startsWith("/aide"), adminOnly: true },
@@ -101,38 +94,43 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
+const ACCOUNTING_SECTIONS: NavSection[] = [{
+  label: "Comptabilité",
+  items: [
+    { href: "/comptabilite", label: "Vue d’ensemble", icon: <LayoutGrid {...ICON} />, match: (p) => p === "/comptabilite" },
+    { href: "/comptabilite/factures", label: "Factures", icon: <ReceiptEuro {...ICON} />, match: (p) => p.startsWith("/comptabilite/factures") },
+    { href: "/comptabilite/impots", label: "Impôts", icon: <Landmark {...ICON} />, match: (p) => p.startsWith("/comptabilite/impots") },
+    { href: "/comptabilite/documents-clients", label: "Documents clients", icon: <FolderOpen {...ICON} />, match: (p) => p.startsWith("/comptabilite/documents-clients") },
+  ],
+}];
+
 export function Sidebar({
   societe,
   admin = false,
   collapsed,
   onToggleCollapsed,
-  hoverMode,
-  onHoverChange,
-  onKeyboardFocusChange,
   mobileOpen,
   onCloseMobile,
 }: {
   societe: string | null;
   admin?: boolean;
   collapsed: boolean;
-  hoverMode: boolean;
-  onHoverChange: (open: boolean) => void;
-  onKeyboardFocusChange: (focused: boolean) => void;
   onToggleCollapsed: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }) {
   const pathname = usePathname();
 
-  const sections = NAV_SECTIONS.map((section) => ({
+  const accounting = pathname === "/comptabilite" || pathname.startsWith("/comptabilite/");
+  const sections = (accounting ? ACCOUNTING_SECTIONS : NAV_SECTIONS).map((section) => ({
     ...section,
-    items: section.items.filter((item) => (admin || !item.adminOnly) && (!collapsed || COLLAPSED_LINKS.has(item.href))),
+    items: section.items.filter((item) => (admin || !item.adminOnly)),
   })).filter((section) => section.items.length > 0);
 
   return (
     <>
       {/* Mobile backdrop */}
-      {mobileOpen && !hoverMode && (
+      {mobileOpen && (
         <button
           type="button"
           aria-label="Fermer le menu"
@@ -143,34 +141,28 @@ export function Sidebar({
 
       <aside
         aria-label="Navigation principale"
-        onPointerEnter={(event) => { if (hoverMode && event.pointerType === "mouse") onHoverChange(true); }}
-        onPointerLeave={(event) => { if (hoverMode && event.pointerType === "mouse") onHoverChange(false); }}
-        onPointerDownCapture={() => onKeyboardFocusChange(false)}
-        onFocusCapture={(event) => { if (hoverMode && event.target.matches(":focus-visible")) onKeyboardFocusChange(true); }}
-        onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onKeyboardFocusChange(false); }}
-        onKeyDown={(event) => { if (event.key === "Escape") { onHoverChange(false); onKeyboardFocusChange(false); onCloseMobile(); } }}
+        onKeyDown={(event) => { if (event.key === "Escape") onCloseMobile(); }}
         className={[
-          "z-[80] flex flex-col bg-navy-950 text-slate-200",
-          "fixed inset-y-0 left-0 transition-[width] duration-200 ease-in-out",
-          hoverMode ? (collapsed ? "w-[56px]" : "w-[264px] shadow-xl") : (collapsed ? "w-[264px] lg:w-[56px]" : "w-[264px]"),
-          hoverMode || mobileOpen ? "translate-x-0" : "translate-x-0 max-lg:-translate-x-full",
+          "fixed inset-y-0 left-0 z-[80] flex flex-col border-r border-white/10 bg-navy-950 text-slate-200",
+          collapsed ? "w-[252px] lg:w-[64px]" : "w-[252px]",
+          mobileOpen ? "translate-x-0" : "max-lg:invisible max-lg:-translate-x-full",
         ].join(" ")}
       >
         {/* Brand + collapse control */}
-        <div className={`flex items-center gap-2.5 border-b border-white/10 ${collapsed ? "px-3 py-3" : "px-4 py-4"}`}>
-          <Link href="/" aria-label="Accueil ScanApp" className={`${collapsed && !hoverMode ? "hidden" : "flex"} min-w-0 flex-1 items-center gap-2.5`}>
+        <div className={`flex h-[72px] shrink-0 items-center gap-2.5 border-b border-white/10 ${collapsed ? "justify-center px-2" : "px-4"}`}>
+          <Link href="/" aria-label="Accueil AdminOptimove" className={`${collapsed ? "hidden" : "flex"} min-w-0 flex-1 items-center gap-2.5`}>
             <div className={`grid shrink-0 place-items-center bg-brand-600 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)] ${collapsed ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl"}`}>
               <ShieldCheck size={18} strokeWidth={2} />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="truncate text-[14.5px] font-semibold leading-tight text-white">ScanApp</div>
+                <div className="truncate text-[14.5px] font-semibold leading-tight text-white">AdminOptimove</div>
                 <div className="truncate text-[11px] leading-tight text-slate-400">Gestion documentaire</div>
               </div>
             )}
           </Link>
           {/* Desktop collapse toggle */}
-          {!hoverMode && <button
+          <button
             type="button"
             onClick={onToggleCollapsed}
             aria-label={collapsed ? "Déployer le menu" : "Réduire le menu"}
@@ -178,26 +170,38 @@ export function Sidebar({
             className="hidden shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:grid"
           >
             {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.75} /> : <PanelLeftClose size={18} strokeWidth={1.75} />}
-          </button>}
+          </button>
           {/* Touch drawer close */}
-          {!hoverMode && <button
+          <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Fermer le menu"
             className="grid shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X size={18} strokeWidth={1.75} />
-          </button>}
+          </button>
         </div>
 
-        <nav className={`flex-1 overflow-y-auto text-sm scrollbar-thin ${collapsed ? "space-y-2 px-2 py-2" : "space-y-4 px-2.5 py-3"}`}>
+        <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3 text-sm scrollbar-thin">
+          <div className={`grid gap-1 rounded-xl bg-white/[0.05] p-1 ${collapsed ? "grid-cols-1" : "grid-cols-2"}`}>
+            {[
+              { href: "/", label: "Admin", icon: ShieldCheck, active: !accounting },
+              { href: "/comptabilite", label: "Compta", icon: ReceiptEuro, active: accounting },
+            ].map(({ href, label, icon: Icon, active }) => (
+              <Link key={href} href={href} title={label} aria-label={label} aria-current={active ? "true" : undefined}
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-xs font-medium ${active ? "bg-brand-600 text-white" : "text-slate-300 hover:bg-white/10"}`}>
+                <Icon size={16} />
+                {!collapsed && label}
+              </Link>
+            ))}
+          </div>
           {sections.map((section) => (
             <div key={section.label}>
-              {!collapsed ? (
-                <div className="px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-500">
+              {(
+                <div aria-hidden={collapsed} className={`h-7 px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-500 ${collapsed ? "invisible" : ""}`}>
                   {section.label}
                 </div>
-              ) : null}
+              )}
               <div className="space-y-0.5">
                 {section.items.map((item) => {
                   const active = item.match(pathname);
@@ -205,9 +209,12 @@ export function Sidebar({
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={item.href === "/courriers" || item.href === "/admin/scans" ? true : undefined}
+                      aria-label={item.label}
+                      aria-current={active ? "page" : undefined}
                       title={collapsed ? item.label : undefined}
                       className={[
-                        "group relative flex items-center gap-3 rounded-lg text-[13px] transition-colors duration-150",
+                        "group relative flex min-h-11 items-center gap-3 rounded-lg text-[13px] transition-colors duration-150",
                         collapsed ? "justify-center px-1.5 py-2" : "px-2.5 py-2",
                         active ? "bg-white/[0.1] font-medium text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
                       ].join(" ")}
@@ -257,11 +264,6 @@ export function Sidebar({
                 {!collapsed && <span>Déconnexion</span>}
               </button>
             </form>
-            {!collapsed && (
-              <div className="mt-2 rounded-lg border border-brand-500/30 bg-brand-500/10 px-2.5 py-1.5 text-center text-[9.5px] font-bold uppercase tracking-[0.1em] text-brand-200">
-                Nouvelle interface documentaire
-              </div>
-            )}
           </div>
         )}
       </aside>

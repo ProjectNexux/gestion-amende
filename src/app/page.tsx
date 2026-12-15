@@ -140,7 +140,7 @@ export default async function DashboardPage({
   // starving the polling/OCR worker while long-running document processing is active.
   const contraventions = await prisma.contravention.findMany({
     where,
-    include: { vehicule: true, conducteur: true },
+    include: { conducteur: { select: { id: true } } },
     orderBy: { createdAt: "desc" },
   });
   const courriers = await prisma.courrier.findMany({
@@ -152,7 +152,7 @@ export default async function DashboardPage({
     where,
     orderBy: { receivedAt: "desc" },
     take: 8,
-    select: { fileName: true, societe: true, receivedAt: true, processedAt: true, status: true },
+    select: { fileName: true, societe: true, receivedAt: true, processedAt: true, status: true, courrierId: true, contraventionId: true },
   });
 
   // Même fenêtre que /api/scan-email/list (les 50 scans les plus récents) — nécessaire pour
@@ -389,12 +389,12 @@ export default async function DashboardPage({
 
   // ---- Répartition par catégorie ---- (colors matched to Badge's documentTypeTone palette)
   const categories: CategorySlice[] = [
-    { label: "Contraventions", value: docs.filter((d) => d.typeLabel === "Contravention").length, color: "#6366f1" },
-    { label: "Mises en demeure", value: docs.filter((d) => d.typeLabel === "Mise en demeure").length, color: "#f76a55" },
-    { label: "Retards de paiement", value: docs.filter((d) => d.typeLabel === "Retard de paiement").length, color: "#f97316" },
-    { label: "Certificats d'immatriculation", value: docs.filter((d) => d.typeLabel === "Certificat d'immatriculation").length, color: "#14b8a6" },
-    { label: "Sinistres", value: 0, color: "#8b5cf6" },
-    { label: "Pub", value: docs.filter((d) => d.typeLabel === "Pub").length, color: "#94a3b8" },
+    { label: "Contraventions", href: "/contraventions", value: docs.filter((d) => d.typeLabel === "Contravention").length, color: "#6366f1" },
+    { label: "Mises en demeure", href: "/courriers/mise-en-demeure", value: docs.filter((d) => d.typeLabel === "Mise en demeure").length, color: "#f76a55" },
+    { label: "Retards de paiement", href: "/courriers/retards-paiement", value: docs.filter((d) => d.typeLabel === "Retard de paiement").length, color: "#f97316" },
+    { label: "Certificats d'immatriculation", href: "/courriers/certificats-immatriculation", value: docs.filter((d) => d.typeLabel === "Certificat d'immatriculation").length, color: "#14b8a6" },
+    { label: "Sinistres", href: "/courriers/sinistres", value: 0, color: "#8b5cf6" },
+    { label: "Pub", href: "/courriers/pub", value: docs.filter((d) => d.typeLabel === "Pub").length, color: "#94a3b8" },
   ];
 
   // ---- Échéances : deux blocs distincts, jamais mélangés (§4 du cahier des charges) ----
@@ -425,7 +425,9 @@ export default async function DashboardPage({
   // ---- Activité récente ----
   const activity: ActivityEntry[] = [];
   for (const scan of recentScans) {
+    const href = scan.contraventionId ? `/contraventions/${scan.contraventionId}` : scan.courrierId ? `/courriers/${scan.courrierId}` : "/admin/scans?filter=all";
     activity.push({
+      href,
       icon: ScanLine,
       tone: "brand",
       label: humanizeFileName(scan.fileName),
@@ -435,6 +437,7 @@ export default async function DashboardPage({
     });
     if (scan.processedAt && (scan.status === "analyzed" || scan.status === "created")) {
       activity.push({
+        href,
         icon: FileCheck2,
         tone: "success",
         label: `${humanizeFileName(scan.fileName)} — traité`,
@@ -578,7 +581,7 @@ export default async function DashboardPage({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       {/* Header */}
       <div className="flex items-start gap-2">
         <div>
@@ -596,8 +599,8 @@ export default async function DashboardPage({
       {/* Asymmetric two-column body: colonne principale (synthèse, activité, documents) à
           gauche, colonne secondaire (urgences, répartition, échéances, activité récente) à
           droite — un seul flux vertical par colonne plutôt que des rangées de cartes identiques. */}
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="space-y-5 xl:col-span-2">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-3">
+        <div className="min-w-0 space-y-5 xl:col-span-2">
           <OverviewBlock stats={overviewStats} />
 
           <SectionCard
@@ -614,7 +617,7 @@ export default async function DashboardPage({
                 <Link
                   key={opt.key}
                   href={opt.key === "7" ? "/" : `/?periode=${opt.key}`}
-                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                  className={`inline-flex min-h-11 items-center rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition ${
                     periode === opt.key ? "bg-brand-600 text-white" : "text-slate-500 hover:bg-slate-100"
                   }`}
                 >
@@ -626,7 +629,7 @@ export default async function DashboardPage({
           </SectionCard>
 
           <SectionCard title="Documents récents" action={{ label: "Voir tous les documents", href: "/courriers" }} bodyClassName="p-0 pt-0">
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto">
               <table className="w-full whitespace-nowrap text-[13px]">
                 <thead className="table-head">
                   <tr>
@@ -710,7 +713,7 @@ export default async function DashboardPage({
           </SectionCard>
         </div>
 
-        <div className="space-y-5 xl:col-span-1">
+        <div className="min-w-0 space-y-5 xl:col-span-1">
           <div id="a-traiter-aujourdhui" className="scroll-mt-24">
             <PriorityPanel items={priorityItems} title="À traiter aujourd'hui" totalCount={urgentsCount} />
           </div>

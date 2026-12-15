@@ -13,6 +13,8 @@ export type ContraventionFormProps = {
   conducteurs: Option[];
   submitLabel?: string;
   showStatutBlocks?: boolean;
+  formId?: string;
+  lockIdentity?: boolean;
 };
 
 export default function ContraventionForm({
@@ -22,9 +24,13 @@ export default function ContraventionForm({
   conducteurs,
   submitLabel = "Enregistrer",
   showStatutBlocks = false,
+  formId,
+  lockIdentity = false,
 }: ContraventionFormProps) {
   const [showOcr, setShowOcr] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   // Warn before an accidental tab close/reload/URL change while the form has unsaved edits —
   // cleared on submit so a successful save never triggers the warning during the redirect away.
@@ -36,16 +42,20 @@ export default function ContraventionForm({
   }, [dirty]);
 
   return (
-    <form action={action} onChange={() => setDirty(true)} onSubmit={() => setDirty(false)} className="space-y-6">
+    <form id={formId} data-dirty={dirty ? "true" : "false"} action={async data => {
+      setSaveError(""); setSaved(false);
+      try { await action(data); setDirty(false); setSaved(true); }
+      catch { setSaveError("L’enregistrement a échoué. Vos saisies sont conservées : réessayez avant de quitter la page."); }
+    }} onChange={() => { setDirty(true); setSaved(false); }} className="space-y-6">
       <input type="hidden" name="rawOcrText" defaultValue={initial.rawOcrText ?? ""} />
 
       <Card title="Identification">
         <Grid>
-          <Field label="Société" hint="obligatoire">
-            <input name="societe" defaultValue={initial.societe ?? "Societe principale"} className={inp} required />
+          <Field label="Société" hint={lockIdentity ? "destinataire à choisir lors de l’envoi groupé" : "obligatoire"}>
+            <input readOnly={lockIdentity} name="societe" defaultValue={initial.societe ?? "Societe principale"} className={inp} required />
           </Field>
-          <Field label="N° Dossier" hint="auto si vide">
-            <input name="numDossier" defaultValue={initial.numDossier ?? ""} placeholder="PV-2024-XXX" className={inp} />
+          <Field label="N° Dossier" hint={lockIdentity ? "référence du dossier" : "auto si vide"}>
+            <input readOnly={lockIdentity} name="numDossier" defaultValue={initial.numDossier ?? ""} placeholder="PV-2024-XXX" className={inp} />
           </Field>
           <Field label="N° Avis contravention">
             <input name="numAvis" defaultValue={initial.numAvis ?? ""} className={inp} />
@@ -68,10 +78,10 @@ export default function ContraventionForm({
             <input name="dateLimitePaiement" defaultValue={initial.dateLimitePaiement ?? ""} placeholder="jj/mm/aaaa" className={inp} />
           </Field>
           <Field label="Nature infraction" full>
-            <input name="natureInfraction" defaultValue={initial.natureInfraction ?? ""} className={inp} />
+            <textarea name="natureInfraction" rows={3} defaultValue={initial.natureInfraction ?? ""} className={inp} />
           </Field>
           <Field label="Lieu" full>
-            <input name="lieuInfraction" defaultValue={initial.lieuInfraction ?? ""} className={inp} />
+            <textarea name="lieuInfraction" rows={2} defaultValue={initial.lieuInfraction ?? ""} className={inp} />
           </Field>
           <Field label="Vitesse constatée (km/h)">
             <input name="vitesseConstatee" type="number" defaultValue={initial.vitesseConstatee ?? ""} className={inp} />
@@ -169,7 +179,8 @@ export default function ContraventionForm({
         </div>
       )}
 
-      <div className="flex justify-end gap-2 pt-2">
+      <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+        <div aria-live="polite" className="text-sm">{saveError ? <span role="alert" className="text-red-700">{saveError}</span> : saved ? <span className="text-teal-700">✓ Informations enregistrées</span> : dirty ? <span className="text-amber-700">Modifications non enregistrées</span> : <span className="text-slate-500">Enregistrez vos modifications avant de quitter.</span>}</div>
         <SubmitBtn label={submitLabel} />
       </div>
     </form>

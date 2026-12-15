@@ -1,4 +1,5 @@
 "use client";
+import { uploadDocument } from "@/lib/upload-document-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -7,12 +8,13 @@ import {
   FilePlus2, Upload, FileText, Image as ImageIcon, X, Loader2, CheckCircle2,
   AlertTriangle, ArrowRight, Copy, Receipt, Landmark, Car, Users, IdCard,
 } from "lucide-react";
+import { ScanUploadQueue } from "@/components/ScanUploadQueue";
 import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
 import { DOCUMENT_TYPE_LABELS, DOCUMENT_FIELD_LABELS } from "@/lib/document-labels-shared";
 import type { DocumentAnalysis, DuplicateMatch, DuplicateAction, ConfidenceLabel } from "@/lib/document-import";
 
-type Step = "select" | "analyzing" | "review" | "duplicate-file" | "result";
+type Step = "batch" | "select" | "analyzing" | "review" | "duplicate-file" | "result";
 
 const SHORTCUTS = [
   { href: "/comptabilite/factures/new", label: "Ajouter une facture", icon: Receipt },
@@ -50,9 +52,11 @@ async function safeJson(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
-export function NewDocumentMenu({ className }: { className?: string }) {
+export function NewDocumentMenu({ className, compact = false }: { className?: string; compact?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchState, setBatchState] = useState({ pending: 0, failed: 0 });
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("select");
   const [loading, setLoading] = useState(false);
@@ -81,6 +85,8 @@ export function NewDocumentMenu({ className }: { className?: string }) {
 
   function resetAll() {
     setStep("select");
+    setBatchFiles([]);
+    setBatchState({ pending: 0, failed: 0 });
     setError(null);
     setFile(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -107,9 +113,10 @@ export function NewDocumentMenu({ className }: { className?: string }) {
   // "Unsaved changes" guard (spec §6): once a file has been picked (or further, e.g. mid-review),
   // there is something to lose — closing before "result" then asks for confirmation instead of
   // silently discarding it. Nothing to lose yet ("select" with no file) closes immediately.
-  const hasUnsavedChanges = !!file && step !== "result" && step !== "duplicate-file";
+  const hasUnsavedChanges = (!!file && step !== "result" && step !== "duplicate-file") || (step === "batch" && batchState.failed > 0);
 
   function requestClose() {
+    if (step === "batch" && batchState.pending > 0) { setError("L’envoi est en cours. Attendez la fin avant de fermer cette fenêtre."); return; }
     if (hasUnsavedChanges) {
       setConfirmingClose(true);
       return;
@@ -127,7 +134,7 @@ export function NewDocumentMenu({ className }: { className?: string }) {
   // no confirmation here, navigation already happened, the user already decided to leave.
   const openedAtPathname = useRef(pathname);
   useEffect(() => {
-    if (open && pathname !== openedAtPathname.current) {
+    if (open && pathname !== openedAtPathname.current && !(step === "batch" && batchState.pending > 0)) {
       closeModal();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,6 +146,13 @@ export function NewDocumentMenu({ className }: { className?: string }) {
     if (f.type.startsWith("image/")) setPreviewUrl(URL.createObjectURL(f));
     else setPreviewUrl(null);
   }, []);
+
+  function handleFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (!list.length) return;
+    if (list.length === 1) { handleFile(list[0]); return; }
+    setError(null); setBatchFiles(list); setBatchState({ pending: list.length, failed: 0 }); setStep("batch");
+  }
 
   async function submitConfirm(payload: {
     scanId: string;
@@ -178,9 +192,7 @@ export function NewDocumentMenu({ className }: { className?: string }) {
     setError(null);
     setStep("analyzing");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/documents/import", { method: "POST", body: fd });
+      const res = await uploadDocument(file);
       const json = await safeJson(res);
       if (!res.ok) {
         throw new Error(
@@ -276,9 +288,9 @@ export function NewDocumentMenu({ className }: { className?: string }) {
 
   return (
     <div className={className}>
-      <button type="button" onClick={() => { openedAtPathname.current = pathname; setOpen(true); }} className="btn-primary">
+      <button type="button" onClick={() => { openedAtPathname.current = pathname; setOpen(true); }} aria-label="Nouveau document" title="Nouveau document" className={`btn-primary min-h-11 ${compact ? "h-11 w-11 shrink-0 px-0 xl:w-auto xl:px-4" : ""}`}>
         <FilePlus2 size={16} />
-        Nouveau document
+        <span className={compact ? "sr-only xl:not-sr-only" : undefined}>Nouveau document</span>
       </button>
 
       <Modal
@@ -286,15 +298,18 @@ export function NewDocumentMenu({ className }: { className?: string }) {
         onClose={requestClose}
         onBack={step === "review" ? goBackToSelect : undefined}
         title={
-          step === "select" ? "Ajouter un document" :
+          step === "batch" ? "Ajouter plusieurs documents" :
+          step === "select" ? "Ajouter un ou plusieurs documents" :
           step === "analyzing" ? "Analyse en cours…" :
           step === "review" ? "Document analysé" :
           step === "duplicate-file" ? "Document déjà importé" :
           "Import terminé"
         }
         className="max-w-2xl"
+        overlayClassName="z-[100]"
         footer={
           <>
+            {step === "batch" && <button disabled={batchState.pending > 0} className="btn-secondary disabled:opacity-50" onClick={requestClose}>{batchState.pending > 0 ? "Envoi en cours…" : "Fermer"}</button>}
             {step === "select" && file && (
               <>
                 <button className="btn-secondary" onClick={() => { setFile(null); setPreviewUrl(null); }}>Changer / supprimer</button>
@@ -328,15 +343,16 @@ export function NewDocumentMenu({ className }: { className?: string }) {
           <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
         )}
 
+        {step === "batch" && <div className="space-y-3"><p className="text-sm text-slate-500">Chaque original est enregistré séparément. AdminOptimove classe ensuite les documents automatiquement dans leurs modules. Aucun envoi aux clients n’est effectué par cet import.</p><ScanUploadQueue initialFiles={batchFiles} documents onQueueChange={setBatchState} onImported={() => router.refresh()} /><a href="/admin/scans?filter=all" className="btn-secondary" onClick={event => { if (batchState.pending) { event.preventDefault(); requestClose(); } }}>Retrouver les documents importés</a></div>}
         {step === "select" && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500">Importez un document, ScanAppAmendes l&apos;analysera et l&apos;enregistrera automatiquement dans la bonne section.</p>
+            <p className="text-sm text-slate-500">Importez un ou plusieurs documents. AdminOptimove les analysera et les enregistrera automatiquement dans les bonnes sections.</p>
 
             {!file ? (
               <div
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files?.[0]; if (f) handleFile(f); }}
+                onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFiles(e.dataTransfer.files); }}
                 onClick={() => fileInputRef.current?.click()}
                 className={
                   "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-10 text-center transition " +
@@ -344,14 +360,16 @@ export function NewDocumentMenu({ className }: { className?: string }) {
                 }
               >
                 <Upload className="text-slate-400" size={28} />
-                <p className="text-sm font-medium text-slate-700">Glissez-déposez un fichier ou cliquez pour sélectionner</p>
-                <p className="text-xs text-slate-500">Formats acceptés : PDF, JPG, JPEG, PNG, WEBP, TIFF, BMP</p>
+                <p className="text-sm font-medium text-slate-700">Glissez-déposez vos fichiers ou cliquez pour en sélectionner plusieurs</p>
+                <p className="text-xs text-slate-500">PDF, JPG, JPEG ou PNG · 25 Mo maximum par fichier, selon l’hébergement.</p>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff,.bmp,application/pdf,image/jpeg,image/png,image/webp,image/tiff,image/bmp"
+                  multiple
+                  aria-label="Sélectionner des documents"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                   className="hidden"
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+                  onChange={(e) => { if (e.target.files) handleFiles(e.target.files); e.target.value = ""; }}
                 />
               </div>
             ) : (
@@ -531,7 +549,7 @@ function ConfirmCloseDialog({ onCancel, onConfirm }: { onCancel: () => void; onC
   }, [onCancel]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4" onClick={onCancel}>
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 p-4" onClick={onCancel}>
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-popover">
         <h3 className="text-base font-semibold text-slate-900">Quitter l&apos;import ?</h3>
         <p className="mt-1.5 text-sm text-slate-500">Les informations non enregistrées seront perdues.</p>

@@ -2,25 +2,9 @@
 
 SaaS local pour scanner et gérer les avis de contravention d'une flotte de véhicules. Reproduit les feuilles Excel d'origine (Tableau de bord, Véhicules, Conducteurs, Contraventions) **sans Excel**.
 
-## Stack
+## Installation
 
-- **Next.js 15** (App Router) + TypeScript
-- **pnpm** comme gestionnaire de paquets
-- **Prisma + SQLite** (base de données locale `prisma/dev.db`)
-- **Tailwind CSS v4**
-- **Tesseract.js** (OCR français, 100 % côté client, aucun cloud)
-- **ExcelJS** pour ré-exporter au format `.xlsx`
-
-## Démarrage
-
-```bash
-pnpm install
-pnpm prisma migrate dev --name init
-pnpm db:seed         # crée 4 véhicules + 3 conducteurs d'exemple
-pnpm dev
-```
-
-Ouvre http://localhost:3000.
+Voir [INSTALLATION.txt](./INSTALLATION.txt) pour les prérequis, la configuration PostgreSQL et la vérification des tâches de réception des scans.
 
 ## Fonctionnalités
 
@@ -84,4 +68,3 @@ prisma/{schema.prisma,seed.ts}
 
 - L'OCR tourne dans le navigateur ; la première analyse télécharge le modèle FR (~10 Mo), puis tout est instantané.
 - Le parseur (`fine-parser.ts`) reconnaît les avis ANTAI standards (excès de vitesse, stationnement, péage, feu rouge, etc.). Les regex sont facilement ajustables.
-- Pour passer en multi-utilisateur, remplacer SQLite par Postgres dans [prisma/schema.prisma](prisma/schema.prisma) et ajouter NextAuth.

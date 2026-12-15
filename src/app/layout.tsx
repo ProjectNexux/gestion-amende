@@ -1,4 +1,6 @@
+import { NavigationFeedback } from "@/components/NavigationFeedback";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
@@ -9,7 +11,7 @@ import { prisma } from "@/lib/prisma";
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "ScanAppAmendes",
+  title: "AdminOptimove",
   description: "Scannez et gérez les avis de contravention de votre flotte",
 };
 
@@ -39,6 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="fr" className={inter.variable}>
       <body>
+        <Suspense fallback={null}><NavigationFeedback /></Suspense>
         <div className="min-h-screen bg-surface-base">
           {onboarding?.status === "pending" && <OnboardingTour initialStep={onboarding.step} />}
           {societe && !isClient ? (

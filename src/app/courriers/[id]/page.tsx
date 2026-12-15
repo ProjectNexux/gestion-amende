@@ -4,7 +4,8 @@ import { requireSociete, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
 import { courrierTypeLabel, courrierSourceLabel, COURRIER_LIST_SELECT } from "@/lib/courriers";
 import { fmtDateTime } from "@/lib/utils";
-import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
+import { InlineDocument } from "@/components/InlineDocument";
+import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { TransmettreClientButton } from "@/components/TransmettreClientModal";
 import type { TransmissionClientInfo } from "@/app/courriers/actions";
@@ -40,6 +41,7 @@ export default async function GenericCourrierPage({ params }: { params: Promise<
         <div className="flex items-center gap-2">
           <Badge tone="neutral">{courrierSourceLabel(item.source)}</Badge>
           <Badge tone="info">{item.societe}</Badge>
+          {isAdmin && <Link href={`/courriers/traitement?kind=courrier&id=${item.id}`} className="btn-primary">Traiter le courrier</Link>}
           {isAdmin && (
             <TransmettreClientButton
               id={item.id}
@@ -55,28 +57,7 @@ export default async function GenericCourrierPage({ params }: { params: Promise<
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Document original</h2>
-              <p className="text-xs text-slate-500">Visualisation et téléchargement du fichier conservé.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <DocumentViewerTrigger
-                fileUrl={`/api/courriers/${item.id}`}
-                downloadUrl={`/api/courriers/${item.id}?download=1`}
-                fileName={item.fileName}
-                fileMime={item.fileMime}
-                title="Visualiser"
-                className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                Visualiser
-              </DocumentViewerTrigger>
-              <a href={`/api/courriers/${item.id}?download=1`} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50">Télécharger</a>
-            </div>
-          </div>
-          <pre className="mt-4 overflow-auto rounded-xl bg-slate-50 p-4 text-xs text-slate-700">{JSON.stringify(item.data, null, 2)}</pre>
-        </div>
+        <InlineDocument fileUrl={`/api/courriers/${item.id}`} fileName={item.fileName} fileMime={item.fileMime} />
 
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>

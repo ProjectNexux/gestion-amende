@@ -42,6 +42,7 @@ export function DocumentViewerModal({
   fileMime,
   expanded,
   onToggleExpand,
+  embedded = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -51,6 +52,7 @@ export function DocumentViewerModal({
   fileMime: string;
   expanded: boolean;
   onToggleExpand: () => void;
+  embedded?: boolean;
 }) {
   const isImage = fileMime.startsWith("image/");
   const isPdf = !isImage && (fileMime === "application/pdf" || /\.pdf$/i.test(fileName));
@@ -198,18 +200,18 @@ export function DocumentViewerModal({
   const canZoom = isPdf || isImage;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-[fadeIn_150ms_ease-out]">
+    <div className={embedded ? "min-w-0" : "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-[fadeIn_150ms_ease-out]"}>
       <div
         className={`flex w-full flex-col rounded-2xl border border-slate-200 bg-white shadow-popover transition-all animate-[modalIn_150ms_ease-out] ${
-          expanded ? "fixed inset-4" : "max-w-5xl h-[85vh]"
+          embedded ? "h-[70vh] min-w-0" : expanded ? "fixed inset-4" : "max-w-5xl h-[85vh]"
         }`}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5">
-          <div className="min-w-0">
-            <h4 className="truncate text-sm font-semibold text-slate-900">{fileName}</h4>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-2.5 sm:flex-nowrap">
+          <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+            <h4 className="whitespace-normal [overflow-wrap:anywhere] text-sm font-semibold text-slate-900">{fileName}</h4>
             {isPdf && <p className="text-xs text-slate-500">Page {pageNum} / {numPages}</p>}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
             <a
               href={fileUrl}
               target="_blank"
@@ -218,20 +220,20 @@ export function DocumentViewerModal({
             >
               <ExternalLink size={13} /> Nouvel onglet
             </a>
-            <button
+            {!embedded && <button
               onClick={onToggleExpand}
               aria-label={expanded ? "Réduire" : "Agrandir"}
               className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50"
             >
               {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-            <button
+            </button>}
+            {!embedded && <button
               onClick={onClose}
               aria-label="Fermer"
               className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50"
             >
               <X size={14} />
-            </button>
+            </button>}
           </div>
         </div>
 

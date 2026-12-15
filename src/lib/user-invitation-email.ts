@@ -1,4 +1,4 @@
-import { sendMail } from "@/lib/mailer";
+import { sendMail, type MailAttachment } from "@/lib/mailer";
 
 /**
  * Per-user invitation e-mail (2026-09-23) — mirrors client-invitation-email.ts's tone/shape but
@@ -13,7 +13,7 @@ export async function sendUserInvitationEmail(opts: {
   isReset?: boolean;
 }) {
   const greeting = opts.prenom?.trim() ? `Bonjour ${opts.prenom.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "ScanAppAmendes";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
   const loginUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://gestion-amende.vercel.app").replace(/\/$/, "") + "/login";
   const action = opts.isReset ? "réinitialiser votre mot de passe" : "créer votre mot de passe";
   const buttonLabel = opts.isReset ? "Réinitialiser mon mot de passe" : "Créer mon mot de passe";
@@ -72,9 +72,10 @@ export async function sendDocumentTransmissionEmail(opts: {
   societeName: string;
   titre: string;
   message?: string | null;
+  attachment?: MailAttachment;
 }) {
   const greeting = opts.prenom?.trim() ? `Bonjour ${opts.prenom.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "ScanAppAmendes";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
   const loginUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://gestion-amende.vercel.app").replace(/\/$/, "") + "/login";
 
   const text = [
@@ -82,6 +83,7 @@ export async function sendDocumentTransmissionEmail(opts: {
     "",
     `Un nouveau document a été transmis à « ${opts.societeName} » : ${opts.titre}.`,
     opts.message ? `\nMessage : ${opts.message}` : "",
+    opts.attachment ? "Une copie du document original est jointe à ce message." : "",
     "",
     `Connectez-vous à votre espace client pour le consulter et le télécharger : ${loginUrl}`,
     "",
@@ -94,6 +96,7 @@ export async function sendDocumentTransmissionEmail(opts: {
       <p style="font-size: 15px;">${greeting}</p>
       <p style="font-size: 15px;">Un nouveau document a été transmis à <strong>${escapeHtml(opts.societeName)}</strong> : <strong>${escapeHtml(opts.titre)}</strong>.</p>
       ${opts.message ? `<p style="font-size: 14px; color: #334155; background:#f8fafc; border-radius:8px; padding:10px 14px;">${escapeHtml(opts.message)}</p>` : ""}
+      ${opts.attachment ? `<p style="font-size: 14px;">Une copie du document original est jointe à ce message.</p>` : ""}
       <p style="text-align: center; margin: 28px 0;">
         <a href="${loginUrl}" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: #fff; text-decoration: none; border-radius: 8px; font-weight: 600;">Consulter le document</a>
       </p>
@@ -107,6 +110,7 @@ export async function sendDocumentTransmissionEmail(opts: {
     subject: `Nouveau document transmis — ${opts.titre}`,
     text,
     html,
+    attachment: opts.attachment,
   });
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Search, Bell, ChevronDown, LogOut, Loader2, ScanLine, ArrowLeft, Building2, Menu } from "lucide-react";
+import { Search, Bell, ChevronDown, LogOut, Loader2, ArrowLeft, Building2, Menu } from "lucide-react";
 import { NewDocumentMenu } from "@/components/NewDocumentMenu";
 import type { SearchResultGroup } from "@/app/api/search/route";
 
@@ -107,12 +107,12 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
   const showBackButton = pathname !== "/" && pathname !== "/login";
 
   return (
-    <header className="sticky top-0 z-20 flex h-[68px] shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-4 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur-md sm:px-6">
+    <header className="sticky top-0 z-20 flex min-h-[68px] shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200/80 bg-white/80 px-2 py-2 sm:gap-3 sm:px-6 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur-md">
       <button
         type="button"
         onClick={onOpenMobile}
         aria-label="Ouvrir le menu"
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 lg:hidden"
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 lg:hidden"
       >
         <Menu size={18} />
       </button>
@@ -121,12 +121,12 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
           type="button"
           onClick={handleBack}
           aria-label="Retour à la page précédente"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
         >
           <ArrowLeft size={17} />
         </button>
       )}
-      <div className="min-w-0 flex-1">
+      <div className="hidden min-w-0 flex-1 md:block">
         <div className="truncate text-[10.5px] font-semibold uppercase tracking-[0.1em] text-slate-400">{section}</div>
         <div className="truncate text-[15px] font-bold leading-tight text-slate-900">{page}</div>
       </div>
@@ -186,21 +186,18 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
       <Link
         href="/"
         title="Notifications"
-        className="relative grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-700"
+        className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-700"
       >
         <Bell size={17} />
       </Link>
 
-      <div className="flex items-center gap-2">
-        <Link href="/contraventions/scan" className="btn-secondary">
-          <ScanLine size={16} />
-          Scanner un document
-        </Link>
-        <NewDocumentMenu />
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 md:ml-0">
+
+        <NewDocumentMenu compact />
       </div>
 
-      <div ref={ref} className="relative border-l border-slate-200 pl-3.5">
-        <button type="button" onClick={() => setMenuOpen((v) => !v)} className="flex items-center gap-2 rounded-lg py-1 transition-colors duration-150 hover:opacity-80">
+      <div ref={ref} className="relative shrink-0 border-l border-slate-200 pl-1.5 sm:pl-3.5">
+        <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={`Menu du compte ${societe}`} aria-expanded={menuOpen} className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg py-1 transition-colors duration-150 hover:opacity-80">
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-600 text-[13px] font-semibold text-white shadow-[0_1px_2px_rgba(37,99,235,0.35)]">
             {societe.charAt(0).toUpperCase()}
           </div>

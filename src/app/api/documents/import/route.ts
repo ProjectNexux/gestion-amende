@@ -1,12 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
+import { retrieveUpload, removeUpload } from "@/lib/document-upload-storage";
+import { processPendingEmailScans } from "@/lib/email-process";
+import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSociete, getUserId, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteNames } from "@/lib/org-scope";
 import { serverOcr } from "@/lib/server-ocr";
 import { analyzeDocumentText, findPotentialDuplicate, fileHash, RECLASS_OPTIONS } from "@/lib/document-import";
-import { detectDestinataireSociete } from "@/lib/societe-detector";
+import { recognizeScanSociete } from "@/lib/societe-detector";
+import { classifyDocument } from "@/lib/document-classifier";
+import { findImmat } from "@/lib/fine-parser";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const ACCEPTED_MIMES = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -21,7 +26,18 @@ export async function POST(req: NextRequest) {
 
   const formData = await req.formData();
   const queueOnly = formData.get("queue") === "true";
-  const file = formData.get("file");
+  let file = formData.get("file");
+  let temporaryPath: string | undefined;
+  const ticket = formData.get("uploadTicket");
+  if (typeof ticket === "string") {
+    try {
+      const uploaded = await retrieveUpload(ticket, userId, societe);
+      file = uploaded.file;
+      temporaryPath = uploaded.path;
+    } catch {
+      return NextResponse.json({ error: "Impossible de récupérer le fichier envoyé. Réessayez l’envoi." }, { status: 400 });
+    }
+  }
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Aucun fichier reçu." }, { status: 400 });
   }
@@ -44,8 +60,9 @@ export async function POST(req: NextRequest) {
   let scan;
   try {
     // Duplicate signal #1 (cheapest, checked first — see spec §13): identical file already imported.
-    const existingByHash = await prisma.emailScan.findFirst({ where: { fileHash: hash }, select: { id: true, fileName: true, status: true, contraventionId: true, courrierId: true, receivedAt: true } });
+    const existingByHash = await prisma.emailScan.findFirst({ where: { fileHash: hash, societe }, select: { id: true, fileName: true, status: true, contraventionId: true, courrierId: true, receivedAt: true } });
     if (existingByHash) {
+      if (temporaryPath) await removeUpload(temporaryPath).catch(() => {});
       if (queueOnly) return NextResponse.json({ duplicateFile: true });
       return NextResponse.json({
         duplicateFile: true,
@@ -80,8 +97,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Impossible de contacter la base de données. Réessayez dans quelques instants." }, { status: 503 });
   }
 
+  if (temporaryPath) await removeUpload(temporaryPath).catch(() => {});
+
   // Bulk uploads persist each original immediately; the shared worker analyses it later.
-  if (queueOnly) return NextResponse.json({ id: scan.id, status: "received" }, { status: 201 });
+  if (queueOnly) {
+    const scanId = scan.id;
+    after(async () => { await processPendingEmailScans(scanId); });
+    return NextResponse.json({ id: scan.id, status: "received" }, { status: 201 });
+  }
 
   try {
     const ocrText = await serverOcr(buffer, mime);
@@ -94,15 +117,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ id: scan.id, status: "error", error: "Document illisible ou vide malgré l'OCR." }, { status: 200 });
     }
 
-    const knownPlates = await prisma.vehicule.findMany({ where: { societe }, select: { immatriculation: true } }).then((vs) => vs.map((v) => v.immatriculation));
-    const analysis = analyzeDocumentText(ocrText, societe, knownPlates);
-    const duplicate = await findPotentialDuplicate(analysis, societe);
-
-    await prisma.emailScan.update({
-      where: { id: scan.id },
-      data: { status: "analyzed", ocrText, parsedData: JSON.stringify({ analysis, duplicate }), processedAt: new Date() },
-    });
-
     // Sociétés list only needed by admins (2026-09-01, "envoyer vers l'espace client" feature) —
     // lets the review step offer a target-société picker so the record can be filed directly
     // under the concerned client's société instead of always staying under the admin's own.
@@ -112,7 +126,17 @@ export async function POST(req: NextRequest) {
     // Destinataire auto-detection (2026-09-02): scans the OCR text for a real mention of one of
     // the known sociétés' names so the document is filed under the correct client right away
     // instead of always defaulting to the uploader's own société. Admin-only (same list as above).
-    const detectedSociete = isAdmin ? detectDestinataireSociete(ocrText, societes) : null;
+    const candidates = isAdmin && societes.length ? await prisma.societe.findMany({ where: { nom: { in: societes }, isOrganizationHome: false, disabledAt: null, archivedAt: null }, select: { nom: true, siret: true, tradeName: true } }) : [];
+    const plate = classifyDocument(ocrText).type === "contravention" ? findImmat(ocrText) : undefined;
+    const plateOwners = plate && candidates.length ? await prisma.vehicule.findMany({ where: { immatriculation: plate, societe: { in: candidates.map(candidate => candidate.nom) } }, select: { societe: true } }) : [];
+    const recognition = recognizeScanSociete(ocrText, candidates, plateOwners.map(vehicle => vehicle.societe), scan.fileName);
+    const detectedSociete = recognition.societe;
+    const analysis = analyzeDocumentText(ocrText, detectedSociete ?? societe);
+    const duplicate = await findPotentialDuplicate(analysis, detectedSociete ?? societe);
+    await prisma.emailScan.update({
+      where: { id: scan.id },
+      data: { status: "analyzed", ocrText, parsedData: JSON.stringify({ analysis, duplicate, societeRecognition: recognition }), processedAt: new Date() },
+    });
 
     return NextResponse.json({
       id: scan.id,

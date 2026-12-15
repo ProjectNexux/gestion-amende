@@ -188,3 +188,17 @@ textarea:focus-visible,
 .sidebar-label {
   animation: sidebarLabelIn 200ms ease-out 70ms both;
 }
+
+/* Consistent interaction feedback without changing static content into controls. */
+@layer base {
+  a[href], button:not(:disabled), summary, select:not(:disabled), [role="button"] { cursor: pointer; touch-action: manipulation; }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+  :where(a[href], button, summary, select, input, textarea):focus-visible { outline: 2px solid #3154df; outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+@layer components {
+  .btn-primary, .btn-secondary, .btn-ghost, .btn-danger { min-height: 44px; }
+  nav a { min-height: 44px; }
+}

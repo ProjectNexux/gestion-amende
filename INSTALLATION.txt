@@ -1,0 +1,19 @@
+AdminOptimove — paquet de déploiement du 2 décembre 2026
+
+Ce paquet contient le code Next.js, le schéma Prisma, les modèles OCR, le worker PDF, les dépendances verrouillées et la configuration Vercel. Il comprend la nouvelle liste des courriers et le traitement avec aperçu intégré. Les comptes, bases locales, documents de démonstration et identifiants sont absents du paquet.
+
+Installer et compiler
+
+1. Utiliser Node.js 22 ou 24 LTS et exécuter npm ci.
+2. Renseigner les variables du projet dans l’environnement de déploiement. Le fichier .env.example indique les noms attendus. Pour la réception des scans, reprendre la configuration IMAP de l’environnement cible, la société de réception et CRON_SECRET.
+3. Exécuter npm run build. Sur un serveur Node autonome, npm start lance la version compilée.
+
+Sur une instance existante, conserver les paramètres et la base PostgreSQL de cette instance. Une simple publication ne requiert aucune synchronisation du schéma. Pour une nouvelle base vide dédiée, appliquer le schéma Prisma puis créer l’organisation, les sociétés et les comptes de cet environnement.
+
+Réception des scans sur Vercel
+
+Conserver vercel.json en entier. Après publication, contrôler dans l’hébergement que les deux tâches planifiées sont actives, dont /api/scan-email/poll toutes les cinq minutes. Envoyer un PV de test avec l’imprimante et vérifier son arrivée dans Documents reçus. Ouvrir le dossier et comparer la société, le numéro d’avis et la date de l’infraction au document original. Effectuer l’essai de transmission dans un portail de test.
+
+Validation de ce paquet
+
+Le parcours d’import et de traitement a été vérifié en local avec un PV PDF et un document image de test. La réception depuis l’imprimante et la boîte mail réelles reste à valider dans l’environnement connecté.

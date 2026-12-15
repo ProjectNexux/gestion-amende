@@ -190,9 +190,13 @@ test('accepting an invitation joins the existing organization and home company w
 });
 
 test('expired, already accepted and concurrently consumed links cannot create an account', async () => {
-  for (const options of [{ expired: true }, { consumed: true }, { claimCount: 0 }]) {
+  for (const [options, destination] of [
+    [{ expired: true }, '/organisation-setup/token'],
+    [{ consumed: true }, '/login?setup=1'],
+    [{ claimCount: 0 }, '/organisation-setup/token'],
+  ]) {
     const { run, created } = setupActions(options);
-    await assert.rejects(run(), /denied/);
+    await assert.rejects(run(), (error) => error.message === destination);
     assert.equal(created.length, 0);
   }
 });

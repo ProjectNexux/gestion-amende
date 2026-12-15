@@ -15,27 +15,10 @@ function load(file, dependencies = {}) {
   return exports;
 }
 const classifier = load('document-classifier.ts');
-function setup(text, { claim = true, fail = false } = {}) {
-  const created = [], queries = [], updates = [];
-  let calls = 0;
-  const prisma = {
-    emailScan: {
-      findMany: async (query) => { queries.push(query); return calls++ === 0 ? [{ id: 'scan', societe: 'Test', fileName: 'lettre.pdf', fileMime: 'application/pdf', receivedAt: new Date() }] : []; },
-      updateMany: async () => ({ count: claim ? 1 : 0 }),
-      update: async (query) => { updates.push(query); },
-    },
-    societe: { findFirst: async () => ({ nom: 'Test' }) },
-    vehicule: { findMany: async () => [] },
-    courrier: { create: async ({ data }) => { created.push(data); return { id: 'courrier' }; } },
-    $queryRaw: async () => [{ fileData: Buffer.from('fixture') }],
-  };
-  const api = load('email-process.ts', {
-    '@/lib/prisma': { prisma },
-    '@/lib/server-ocr': { serverOcr: async () => { if (fail) throw Error('OCR failure'); return text; } },
-    '@/lib/document-classifier': classifier,
-    '@/lib/fine-parser': { parseFine: () => { throw Error('Ordinary mail must not enter the fine parser'); } },
-  });
-  return { api, created, queries, updates };
+const { harness } = require('./automatic-filing-test-helper.cjs');
+function setup(text, options = {}) {
+ const s = harness(text, { claimed: options.claim ?? true, saveFails: options.fail ?? false });
+ return { ...s, created: s.records, updates: s.writes };
 }
 
 test('ordinary letter with a plate and amount is saved as a courrier, never a fine', async () => {
@@ -44,7 +27,7 @@ test('ordinary letter with a plate and amount is saved as a courrier, never a fi
   assert.equal(result.processed, 1);
   assert.equal(s.created[0].type, 'document');
   assert.equal(s.created[0].data.typeDetecte, 'Contrat de travail');
-  assert.equal(s.updates.at(-1).data.courrierId, 'courrier');
+  assert.equal(s.updates.find((u) => u.data.courrierId).data.courrierId, 'courrier');
 });
 
 test('another worker holding the scan prevents duplicate document creation', async () => {
@@ -57,17 +40,19 @@ test('another worker holding the scan prevents duplicate document creation', asy
 test('OCR errors do not stop the drain before the next batch', async () => {
   const s = setup('', { fail: true });
   const result = await s.api.drainPendingEmailScans();
-  assert.equal(s.queries.length, 2);
+  assert.equal(result.results.length, 1);
+  const next = s.queries.find((q) => q.where.id?.notIn?.includes("scan"));
+  assert.ok(next);
   assert.equal(result.results[0].status, 'error');
-  assert.equal(s.queries[1].where.id.notIn[0], 'scan');
+  assert.equal(next.where.id.notIn[0], 'scan');
 });
 
-test('automatic retries are delayed and bounded while a manual retry remains possible', async () => {
+test('automatic retries are bounded while a manual retry remains possible', async () => {
   const s = setup('Courrier de demande de renseignements complémentaires.');
   await s.api.processPendingEmailScans();
   const retry = s.queries[0].where.OR.find((condition) => condition.status === 'error');
   assert.equal(retry.retryCount.lt, 3);
-  assert.ok(retry.updatedAt.lt instanceof Date);
+  assert.equal(retry.updatedAt, undefined);
   const manual = setup('Courrier de demande de renseignements complémentaires.');
   await manual.api.processPendingEmailScans('scan');
   assert.equal(manual.queries[0].where.OR.find((condition) => condition.status === 'error').retryCount, undefined);

@@ -1,27 +1,13 @@
+import { FineListCard } from "@/components/FineListCard";
 import { clientDocumentFilter } from "@/lib/client-document-access";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { fmtMoney } from "@/lib/utils";
 import { requireSociete } from "@/lib/auth";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ExternalLink, FileWarning } from "lucide-react";
 
 export const dynamic = "force-dynamic";
-
-function denoncTone(statut: string | null | undefined): BadgeTone {
-  if (statut === "Effectuée") return "success";
-  if (statut === "Non applicable") return "neutral";
-  if (statut === "À effectuer") return "warning";
-  return "info";
-}
-function paiementTone(statut: string | null | undefined): BadgeTone {
-  if (statut === "Payé") return "success";
-  if (statut === "En retard") return "danger";
-  if (statut === "En attente") return "warning";
-  return "neutral";
-}
 
 const VIEWS = ["toutes", "a_denoncer", "paiement_attente", "en_retard", "terminees"] as const;
 type View = (typeof VIEWS)[number];
@@ -80,14 +66,15 @@ export default async function ClientContraventionsPage({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <PageHeader
         title="Mes contraventions"
         description={`${filtered.length} dossier(s) affiché(s)`}
         actions={
-          <a href="https://www.antai.gouv.fr" target="_blank" rel="noopener noreferrer" className="btn-secondary text-sm">
+          <><Link href="/client/conducteurs" className="btn-secondary min-h-11 text-sm">Mes conducteurs</Link>
+          <a href="https://www.antai.gouv.fr" target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 text-sm">
             <ExternalLink size={15} /> Site officiel ANTAI
-          </a>
+          </a></>
         }
       />
 
@@ -96,7 +83,8 @@ export default async function ClientContraventionsPage({
           <Link
             key={v}
             href={`/client/contraventions?view=${v}`}
-            className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${
+            aria-current={view === v ? "page" : undefined}
+            className={`inline-flex min-h-11 max-w-full items-center justify-center gap-1 rounded-xl border px-3 py-2 text-center text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 ${
               view === v
                 ? "border-teal-600 bg-teal-600 text-white shadow-sm"
                 : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
@@ -110,44 +98,8 @@ export default async function ClientContraventionsPage({
       {filtered.length === 0 ? (
         <EmptyState icon={FileWarning} title="Aucun dossier dans cette vue" description="Les dossiers transmis par notre équipe apparaîtront ici." />
       ) : (
-        <div className="table-shell overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="table-head">
-              <tr>
-                <th className="p-3 text-left">N° dossier</th>
-                <th className="p-3 text-left">N° avis</th>
-                <th className="p-3 text-left">Date / nature</th>
-                <th className="p-3 text-left">Véhicule</th>
-                <th className="p-3 text-left">Conducteur</th>
-                <th className="p-3 text-right">Montant</th>
-                <th className="p-3 text-left">Date limite</th>
-                <th className="p-3 text-left">Dénonciation</th>
-                <th className="p-3 text-left">Paiement</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item) => (
-                <tr key={item.id} className="table-row">
-                  <td className="p-3">
-                    <Link href={`/client/contraventions/${item.id}`} className="font-medium text-teal-700 hover:underline">
-                      {item.numDossier}
-                    </Link>
-                  </td>
-                  <td className="p-3 text-slate-600">{item.numAvis ?? "—"}</td>
-                  <td className="p-3 text-slate-600">
-                    <div>{item.dateInfraction ?? "—"}</div>
-                    <div className="text-xs text-slate-400">{item.natureInfraction ?? "—"}</div>
-                  </td>
-                  <td className="p-3 text-slate-600">{item.vehicule?.immatriculation ?? item.immatriculationOcr ?? "—"}</td>
-                  <td className="p-3 text-slate-600">{item.conducteur ? `${item.conducteur.prenom} ${item.conducteur.nom}` : "—"}</td>
-                  <td className="p-3 text-right font-medium text-slate-900">{item.montantAmende != null ? fmtMoney(item.montantAmende) : "—"}</td>
-                  <td className="p-3 text-slate-600">{item.dateLimitePaiement ?? "—"}</td>
-                  <td className="p-3"><Badge tone={denoncTone(item.statutDenonciation)}>{item.statutDenonciation ?? "—"}</Badge></td>
-                  <td className="p-3"><Badge tone={paiementTone(item.statutPaiement)}>{item.statutPaiement ?? "—"}</Badge></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="grid min-w-0 gap-4 xl:grid-cols-2" aria-label="Mes dossiers de contravention">
+          {filtered.map(item => <FineListCard key={item.id} fine={item} href={`/client/contraventions/${item.id}`} client />)}
         </div>
       )}
     </div>

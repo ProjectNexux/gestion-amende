@@ -17,3 +17,8 @@ export function distinctScanImports<T extends ScanImport>(scans: T[]): T[] {
   }
   return [...entries.values()];
 }
+
+/** Pending imports must stay visible before and during automatic classification. */
+export function scanNeedsReview(scan: { status: string; courrierId?: string | null; contraventionId?: string | null }) {
+  return scan.status === "error" || (!scan.courrierId && !scan.contraventionId && ["received", "processing", "analyzed", "waiting_parts"].includes(scan.status));
+}

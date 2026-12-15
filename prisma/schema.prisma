@@ -114,6 +114,7 @@ model OrganizationMember {
   userId         String       @unique
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   orgRole        String       @default("collaborator") // "owner" | "admin" | "collaborator"
+  vaultAttemptAt DateTime?
   disabledAt     DateTime?
   createdAt      DateTime     @default(now())
 
@@ -572,4 +573,39 @@ model EmailScan {
 
   @@index([societe])
   @@index([status])
+}
+
+model AccountingCredential {
+  id             String   @id @default(uuid())
+  organizationId String
+  societeId      String
+  category       String
+  label          String
+  ciphertext     String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, category])
+}
+
+// Dedicated, one-time configuration; plaintext passwords are never stored.
+model AccountingVaultConfig {
+  organizationId String @id
+  ownerId        String
+  passwordHash   String
+  createdAt      DateTime @default(now())
+}
+
+model AccountingClientDocument {
+  id             String @id @default(cuid())
+  organizationId String
+  societeId      String
+  category       String
+  fileName       String
+  fileMime       String
+  fileSize       Int
+  fileData       Bytes
+  uploadedBy     String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, societeId, createdAt])
 }

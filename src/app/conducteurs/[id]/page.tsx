@@ -1,3 +1,4 @@
+import { CLIENT_DRIVER_FIELDS } from "@/lib/client-driver-fields";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -37,6 +38,11 @@ export default async function ConducteurDetailPage({ params }: PageProps) {
         </div>
         <BackButton fallbackHref="/conducteurs" label="Retour à la liste" className="btn-secondary" />
       </div>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="font-semibold">Coordonnées et informations du conducteur</h2>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">{CLIENT_DRIVER_FIELDS.map(field => <div key={field.name}><dt className="text-slate-500">{field.label}</dt><dd className="break-words font-medium">{conducteur[field.name] ?? "Non renseigné"}</dd></div>)}</dl>
+      </section>
 
       <form action={updateConducteur.bind(null, conducteur.id)} className="space-y-6 rounded-[18px] border border-slate-200 bg-white p-5 shadow-card">
         <section className="space-y-3">

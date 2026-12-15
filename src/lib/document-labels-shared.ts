@@ -17,10 +17,18 @@ export const RECLASS_OPTIONS: { key: string; label: string }[] = [
   { key: "facture", label: "Facture" },
   { key: "impot", label: "Impôt / document fiscal" },
   { key: "pub", label: "Publicité" },
+  { key: "urssaf", label: "URSSAF" },
+  { key: "satd", label: "Saisie administrative à tiers détenteur" },
+  { key: "cession_creance", label: "Cession de créance" },
+  { key: "avis_cotisation", label: "Avis de cotisation" },
   { key: "inconnu", label: "Document à classer (inconnu)" },
 ];
 
 export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  urssaf: "URSSAF",
+  satd: "Saisie administrative à tiers détenteur",
+  cession_creance: "Cession de créance",
+  avis_cotisation: "Avis de cotisation",
   contravention: "Contravention",
   mise_en_demeure: "Mise en demeure",
   retard_paiement: "Retard de paiement",
@@ -36,6 +44,18 @@ export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
 
 export const DOCUMENT_FIELD_LABELS: Record<string, string> = {
   numAvis: "N° avis",
+  dateReceptionAvis: "Date de réception",
+  dateAvis: "Date de l’avis",
+  echeanceSource: "Calcul de l’échéance indiqué sur l’avis",
+  heureInfraction: "Heure de l’infraction",
+  vitesseConstatee: "Vitesse constatée (km/h)",
+  vitesseAutorisee: "Vitesse autorisée (km/h)",
+  vitesseRetenue: "Vitesse retenue (km/h)",
+  pointsRetires: "Points retirés",
+  montantMinore: "Montant minoré (€)",
+  montantMajore: "Montant majoré (€)",
+  numeroTelepaiement: "N° de télépaiement",
+  cleTelepaiement: "Clé de télépaiement",
   dateInfraction: "Date infraction",
   immatriculation: "Immatriculation",
   natureInfraction: "Nature infraction",

@@ -41,7 +41,7 @@ export function buildFactureEmail(d: ReturnType<typeof getFactureData>, societe:
   if (d.montant != null) lines.push(`Montant TTC : ${fmtMoney(d.montant)}${d.devise && d.devise !== "EUR" ? ` (${d.devise})` : ""}`);
   if (d.referenceCommande) lines.push(`Référence / Bon de commande : ${d.referenceCommande}`);
   if (d.commentaire) lines.push(`Commentaire : ${d.commentaire}`);
-  lines.push("", "Le document original est joint à cet e-mail.", "", "Cordialement,", "ScanAppAmendes");
+  lines.push("", "Le document original est joint à cet e-mail.", "", "Cordialement,", "AdminOptimove");
   return { subject, text: lines.join("\n") };
 }
 
@@ -62,7 +62,7 @@ export function buildImpotEmail(d: ReturnType<typeof getImpotData>, societe: str
   if (d.echeance) lines.push(`Échéance : ${d.echeance}`);
   if (d.periodeConcernee) lines.push(`Période concernée : ${d.periodeConcernee}`);
   if (d.commentaire) lines.push(`Commentaire : ${d.commentaire}`);
-  lines.push("", "Le document original est joint à cet e-mail.", "", "Cordialement,", "ScanAppAmendes");
+  lines.push("", "Le document original est joint à cet e-mail.", "", "Cordialement,", "AdminOptimove");
   return { subject, text: lines.join("\n") };
 }
 

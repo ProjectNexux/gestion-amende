@@ -1,5 +1,6 @@
 "use server";
 
+import { getFineAttachment } from "@/lib/fine-attachment";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { isAdminSession, getSociete } from "@/lib/auth";
@@ -8,6 +9,7 @@ import { notFound } from "next/navigation";
 import { getVisibleSocieteFilter, isSocieteVisible } from "@/lib/org-scope";
 import { clientDocumentFilter, transmissionTargets } from "@/lib/client-document-access";
 import { sendDocumentTransmissionEmail } from "@/lib/user-invitation-email";
+import { scanFileName } from "@/lib/scan-file-name";
 
 // Espace client (2026-08-24): mirrors contraventions/actions.ts's toggleVisibleClientAction —
 // admin-only, never automatic. A société never sees a courrier unless an admin explicitly
@@ -16,8 +18,10 @@ export async function toggleCourrierVisibleClientAction(id: string, next: boolea
   const isAdmin = await isAdminSession();
   if (!isAdmin) notFound();
 
-  await prisma.courrier.update({ where: { id }, data: { visibleClient: next } });
+  const result = await prisma.courrier.updateMany({ where: { id, ...(await getVisibleSocieteFilter()) }, data: { visibleClient: next } });
+  if (!result.count) notFound();
   revalidatePath("/courriers");
+  revalidatePath("/courriers/traitement");
   revalidatePath("/client");
   revalidatePath("/client/courriers");
 }
@@ -52,7 +56,8 @@ export async function sendTransmissionNotifications(
   recipientUserIds: string[],
   societeName: string | string[],
   titre: string,
-  message: string | undefined
+  message: string | undefined,
+  document?: { contraventionId: string }
 ): Promise<NotificationInfo[]> {
   if (recipientUserIds.length === 0) return [];
   if (!(await isAdminSession())) notFound();
@@ -65,11 +70,13 @@ export async function sendTransmissionNotifications(
     include: { societe: { select: { nom: true } } },
   });
 
+  const attachment = document ? await getFineAttachment(document.contraventionId) : undefined;
+
   const results: NotificationInfo[] = [];
   for (const u of users) {
     const sentAt = new Date().toISOString();
     try {
-      await sendDocumentTransmissionEmail({ to: u.email!, prenom: u.prenom, societeName: u.societe.nom, titre, message });
+      await sendDocumentTransmissionEmail({ to: u.email!, prenom: u.prenom, societeName: u.societe.nom, titre, message, attachment });
       results.push({ userId: u.id, email: u.email!, prenom: u.prenom, nom: u.nom, status: "envoye", sentAt });
     } catch {
       // Never logs the recipient's content, only that the send failed — surfaced in the UI so
@@ -101,7 +108,7 @@ function revalidateForTransmission(id: string, societe: string) {
 export async function transmitCourrierToClientAction(
   courrierId: string,
   targetSociete: string | string[],
-  opts: { type?: string; titre?: string; message?: string; recipientUserIds?: string[]; notifyByEmail?: boolean } = {}
+  opts: { type?: string; titre?: string; message?: string; recipientUserIds?: string[]; notifyByEmail?: boolean; completeReview?: boolean } = {}
 ) {
   const isAdmin = await isAdminSession();
   if (!isAdmin) notFound();
@@ -111,13 +118,20 @@ export async function transmitCourrierToClientAction(
     if (!(await isSocieteVisible(name))) throw new Error("Société introuvable.");
   }
 
-  const courrier = await prisma.courrier.findFirst({ where: { id: courrierId, ...(await getVisibleSocieteFilter()) }, select: { data: true, societe: true, visibleClient: true, fileName: true } });
+  const courrier = await prisma.courrier.findFirst({
+    where: { id: courrierId, ...(await getVisibleSocieteFilter()) },
+    select: { data: true, societe: true, visibleClient: true, fileName: true, fileMime: true, type: true },
+  });
   if (!courrier) notFound();
 
   const existingData = (courrier.data as Record<string, unknown>) ?? {};
   const existingTransmission = existingData.transmissionClient as TransmissionClientInfo | undefined;
   const alreadySameTarget = JSON.stringify([...(existingTransmission?.societes ?? [existingTransmission?.societe])].sort()) === JSON.stringify([...targets].sort()) && courrier.visibleClient;
-  const titre = opts.titre ?? existingTransmission?.titre ?? courrier.fileName;
+  const original = opts.completeReview && courrier.societe !== targets[0] ? await prisma.emailScan.findFirst({
+    where: { courrierId }, orderBy: { createdAt: "asc" }, select: { id: true, receivedAt: true },
+  }) : null;
+  const fileName = original ? scanFileName({ ...original, societe: targets[0], fileMime: courrier.fileMime }, courrier.type) : courrier.fileName;
+  const titre = opts.titre ?? existingTransmission?.titre ?? fileName;
 
   const notifications =
     opts.notifyByEmail && opts.recipientUserIds?.length
@@ -145,12 +159,18 @@ export async function transmitCourrierToClientAction(
       societe: targets[0],
       societesDestinataires: targets,
       visibleClient: true,
+      ...(original ? { fileName } : {}),
       ...(opts.type ? { type: opts.type } : {}),
-      data: { ...existingData, transmissionClient } as Prisma.InputJsonValue,
+      data: {
+        ...existingData,
+        transmissionClient,
+        ...(opts.completeReview ? { documentReview: { completedAt: transmissionClient.transmisAt } } : {}),
+      } as Prisma.InputJsonValue,
     },
   });
 
   revalidateForTransmission(courrierId, targets[0]);
+  if (opts.completeReview) revalidatePath("/courriers/traitement");
 }
 
 /** Re-sends the notification only to recipients whose last attempt failed — never re-sends to

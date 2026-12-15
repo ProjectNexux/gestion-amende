@@ -6,10 +6,11 @@ const ts = require('typescript');
 function load(file, mocks = {}) {
   const exports = {};
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-  vm.runInNewContext(js, { exports, require: (name) => { assert.ok(name in mocks, name); return mocks[name]; }, Date });
+  vm.runInNewContext(js, { exports, require: (name) => { assert.ok(name in mocks, name); return mocks[name]; }, Date, console: {error(){}} });
   return exports;
 }
 const access = load('src/lib/client-document-access.ts');
+const sharing = load('src/lib/fine-transmission.ts');
 function matches(doc, filter) {
   return doc.visibleClient === filter.visibleClient && filter.OR.some((part) =>
     part.societesDestinataires.has ? doc.societesDestinataires.includes(part.societesDestinataires.has)
@@ -18,8 +19,9 @@ function matches(doc, filter) {
 function setup(kind, { forbiddenTarget = false, missingSource = false, mailFails = false } = {}) {
   const writes = [], emails = [];
   const source = { data: {}, societe: 'Maison', visibleClient: false, fileName: 'Document.pdf', numDossier: 'D001', transmissionClient: null };
-  const model = { findFirst: async () => missingSource ? null : source, update: async (args) => { writes.push(args); } };
+  const model = { findFirst: async () => missingSource ? null : source, findMany: async () => [], update: async (args) => { writes.push(args); }, updateMany: async () => ({count:1}) };
   const notifications = load('src/app/courriers/actions.ts', {
+    '@/lib/fine-attachment': { getFineAttachment: async () => ({ filename: 'PV-original.pdf', content: 'original-bytes', contentType: 'application/pdf' }) },
     '@/lib/prisma': { prisma: {
       courrier: model,
       user: { findMany: async ({ where }) => {
@@ -40,7 +42,8 @@ function setup(kind, { forbiddenTarget = false, missingSource = false, mailFails
   });
   if (kind === 'courrier') return { run: notifications.transmitCourrierToClientAction, writes, emails };
   const actions = load('src/app/contraventions/actions.ts', {
-    '@/lib/prisma': { prisma: { contravention: model } },
+    '@/lib/fine-transmission': sharing,
+    '@/lib/prisma': { prisma: { contravention: model, $transaction: async fn => fn({ $executeRaw: async()=>1, contravention:model }) } },
     '@prisma/client': { Prisma: {} },
     '@/lib/auth': { isAdminSession: async () => true },
     '@/lib/org-scope': { getVisibleSocieteFilter: async () => ({ societe: { in: ['Maison', 'A', 'B'] } }), isSocieteVisible: async () => !forbiddenTarget },
@@ -78,11 +81,13 @@ for (const kind of ['courrier', 'contravention']) {
     assert.equal(emails.length, 2);
     assert.equal(emails[0].societeName, 'A');
     assert.equal(emails[1].societeName, 'B');
+    if (kind === 'contravention') { assert.equal(emails[0].attachment.filename, 'PV-original.pdf'); assert.equal(emails[1].attachment.content, 'original-bytes'); } else assert.equal(emails[0].attachment, undefined);
   });
   test(`${kind}: rejects empty, unauthorized and missing-source transmissions without sending`, async () => {
     for (const [options, targets] of [[{}, []], [{ forbiddenTarget: true }, ['A']], [{ missingSource: true }, ['A']]]) {
       const { run, writes, emails } = setup(kind, options);
-      await assert.rejects(run('id', targets, { notifyByEmail: true, recipientUserIds: ['a'] }));
+      if (kind === 'contravention') assert.equal((await run('id', targets, { notifyByEmail: true, recipientUserIds: ['a'] })).success, false);
+      else await assert.rejects(run('id', targets, { notifyByEmail: true, recipientUserIds: ['a'] }));
       assert.equal(writes.length, 0);
       assert.equal(emails.length, 0);
     }

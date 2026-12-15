@@ -44,17 +44,17 @@ export type OverviewStat = {
  */
 export function OverviewBlock({ stats, className }: { stats: OverviewStat[]; className?: string }) {
   return (
-    <div className={cn("relative overflow-hidden rounded-[16px] border border-slate-200 bg-white shadow-card", className)}>
+    <div className={cn("relative min-w-0 overflow-hidden rounded-[16px] border border-slate-200 bg-white shadow-card", className)}>
       <div className="flex items-center justify-between px-5 pb-2 pt-5">
         <h2 className="text-[15px] font-bold tracking-[-0.02em] text-slate-900">Vue d&apos;ensemble</h2>
         <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-400">Aujourd&apos;hui</span>
       </div>
-      <div className={cn("grid grid-cols-2 gap-3 px-3 pb-3", stats.length >= 5 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-2 xl:grid-cols-4")}>
+      <div className={cn("grid min-w-0 grid-cols-1 gap-3 px-3 pb-3", stats.length >= 5 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-2 xl:grid-cols-4")}>
         {stats.map((s, i) => {
           const cellClass = cn(
-            "rounded-[14px] border border-slate-200 px-4 py-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-card-hover",
+            "min-w-0 rounded-[14px] border border-slate-200 px-4 py-4 text-left transition-colors duration-150",
             toneCell[s.tone],
-            s.href && "cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            s.href && "hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-card-hover cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           );
           const content = (
             <>

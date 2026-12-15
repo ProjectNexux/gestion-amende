@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { MoreHorizontal, Search, FileText, FileWarning } from "lucide-react";
+import { ArrowUpRight, MoreHorizontal, Search, FileText, FileWarning } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { ActionForm } from "@/components/ActionForm";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
@@ -129,20 +130,17 @@ export function ClientsList({
                 {rows.map((r) => (
                   <tr
                     key={r.id}
-                    onClick={() => router.push(`/admin/clients/${r.id}`)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        router.push(`/admin/clients/${r.id}`);
-                      }
+                    onClick={(event) => {
+                      if ((event.target as Element).closest("a, button, input, summary, details, form") || window.getSelection()?.toString()) return;
+                      router.push(`/admin/clients/${r.id}`);
                     }}
-                    role="link"
-                    tabIndex={0}
-                    aria-label={`Ouvrir la fiche de ${r.nom}`}
-                    className="cursor-pointer border-t border-slate-100 transition hover:bg-brand-50/40 focus-visible:bg-brand-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500"
+                    className="group cursor-pointer border-t border-slate-100 transition hover:bg-brand-50/40 focus-visible:bg-brand-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500"
                   >
-                    <td className="p-3">
-                      <div className="font-medium text-slate-900">{r.nom}</div>
+                    <td className="min-w-[200px] p-3">
+                      <Link href={`/admin/clients/${r.id}`} aria-label={`Ouvrir la fiche de ${r.nom}`} className="inline-flex min-h-11 max-w-full flex-col justify-center gap-1 rounded-lg px-2 py-2 font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+                        <span className="underline decoration-brand-300 underline-offset-4 group-hover:decoration-brand-700 [overflow-wrap:anywhere]">{r.nom}</span>
+                        <span className="inline-flex items-center gap-1 text-xs font-medium">Ouvrir la fiche <ArrowUpRight size={14} aria-hidden="true" /></span>
+                      </Link>
                       {r.tradeName && <div className="text-xs text-slate-500">{r.tradeName}</div>}
                     </td>
                     <td className="p-3 font-mono text-xs text-slate-600">{formatSiretMasked(r.siret)}</td>

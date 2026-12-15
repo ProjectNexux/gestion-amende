@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Clock, type LucideIcon } from "lucide-react";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ const toneClasses: Record<ActivityTone, string> = {
 export type ActivityEntry = {
   icon: LucideIcon;
   label: string;
+  href?: string;
   meta: string;
   /** Société concernée, affichée en petit à côté du nom de fichier d'origine. */
   societe?: string;
@@ -62,7 +64,7 @@ export function ActivityList({ items }: { items: ActivityEntry[] }) {
             <div className="min-w-0 flex-1 pt-1">
               <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-700">
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotClasses[entry.tone ?? "neutral"])} />
-                {entry.label}
+                {entry.href ? <Link href={entry.href} className="inline-flex min-h-11 min-w-0 items-center rounded-md text-brand-700 underline decoration-brand-200 underline-offset-2 hover:decoration-brand-700 [overflow-wrap:anywhere]">{entry.label}</Link> : entry.label}
               </div>
               <div className="truncate pl-3 text-[12px] text-slate-500">
                 {entry.meta}

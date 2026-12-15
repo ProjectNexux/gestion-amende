@@ -9,7 +9,7 @@ const execFileAsync = promisify(execFile);
 // Local trained data (see public/tessdata/) — avoids tesseract.js falling back to its default
 // CDN download on every worker creation, which is slow and fails without outbound network access.
 const TESSDATA_PATH = path.join(process.cwd(), "public", "tessdata");
-const PDF_OCR_MAX_PAGES = Math.max(1, parseInt(process.env.SCAN_OCR_MAX_PAGES ?? "2", 10));
+// Process every page: later pages may contain payment details or offence information.
 
 function log(msg: string) { console.log(`[EMAIL-SCAN][OCR] ${msg}`); }
 
@@ -31,32 +31,28 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
   const data = new Uint8Array(pdfData);
   const doc = await pdfjs.getDocument({ data }).promise;
 
-  let nativeText = "";
+  const pageTexts: string[] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
     const content = await page.getTextContent();
     const pageText = content.items
       .map((item: unknown) => {
         const obj = item as Record<string, unknown>;
-        return typeof obj.str === "string" ? obj.str : "";
+        return typeof obj.str === "string" ? obj.str + (obj.hasEOL ? "\n" : " ") : "";
       })
-      .join(" ");
-    nativeText += (i > 1 ? "\n\n" : "") + pageText;
+      .join("");
+    pageTexts.push(pageText);
   }
 
-  // If native text is sufficient (> 80 chars of meaningful content), use it
-  const meaningful = nativeText.replace(/\s+/g, "").length;
-  if (meaningful > 80) {
-    log(`PDF texte natif détecté (${meaningful} chars)`);
+  // Hybrid PDFs can mix digital text and scanned images; assess each page separately.
+  const pagesNeedingOcr = pageTexts.map((text, index) => ({ index, meaningful: text.replace(/\s+/g, "").length }))
+    .filter((page) => page.meaningful < 80).map((page) => page.index + 1);
+  if (!pagesNeedingOcr.length) {
     await doc.destroy();
-    return nativeText;
+    return pageTexts.join("\n\n");
   }
-
-  // Image PDFs need rendering before OCR. Prefer Poppler locally; use a consistent
-  // PDF.js/node-canvas factory on serverless hosts where Poppler is unavailable.
-  const pagesToScan = Math.min(doc.numPages, PDF_OCR_MAX_PAGES);
-  log(`PDF image détecté, lancement OCR sur ${pagesToScan}/${doc.numPages} page(s)`);
-  let fullText = "";
+  const pagesToScan = doc.numPages;
+  log(`PDF : lecture OCR de ${pagesNeedingOcr.length} page(s) image sur ${doc.numPages}`);
   let fallbackDoc: typeof doc | undefined;
 
   const tmpDir = await mkdtemp(path.join(tmpdir(), "scan-ocr-"));
@@ -67,6 +63,7 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
     await writeFile(pdfPath, pdfData);
 
     for (let i = 1; i <= pagesToScan; i++) {
+      if (!pagesNeedingOcr.includes(i)) continue;
       const outPrefix = path.join(tmpDir, `page-${i}`);
       let pngBuffer: Buffer;
       try {
@@ -98,7 +95,9 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
           fallbackDoc = await pdfjs.getDocument({ data: new Uint8Array(pdfData), CanvasFactory }).promise;
         }
         const page = await fallbackDoc.getPage(i);
-        const viewport = page.getViewport({ scale: 2 });
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(300 / 72, 5000 / Math.max(baseViewport.width, baseViewport.height));
+        const viewport = page.getViewport({ scale });
         const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
         try {
           await page.render({ canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport }).promise;
@@ -109,8 +108,31 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
           page.cleanup();
         }
       }
-      const pageText = await ocrImageBuffer(pngBuffer, worker);
-      fullText += (i > 1 ? `\n\n--- PAGE ${i} ---\n\n` : "") + pageText;
+      let pageText = await ocrImageBuffer(pngBuffer, worker);
+      if (/avis\s+de\s+contravention/i.test(pageText) && /antai|r[ée]publique\s+fran[çc]aise/i.test(pageText)) {
+        // ANTAI layouts have columns and shaded boxes: read these independently at scan resolution.
+        const { default: sharp } = await import("sharp");
+        const size = await sharp(pngBuffer).metadata();
+        if (size.width && size.height) {
+          const regions = [
+            [0.055, 0.045, 0.285, 0.085], // notice number, excluding the neighbouring republic heading
+            [0.70, 0.040, 0.27, 0.085], // printed notice date
+            [0.055, 0.340, 0.53, 0.145], // offence, observation date/time and location
+            [0.585, 0.330, 0.36, 0.065], // vehicle identification
+            [0.055, 0.795, 0.54, 0.19], // amounts and the explicitly printed payment periods
+          ];
+          const regional: string[] = [];
+          await worker.setParameters({ tessedit_pageseg_mode: "6" as import("tesseract.js").PSM });
+          try {
+            for (const [x, y, width, height] of regions) {
+              const crop = await sharp(pngBuffer).extract({ left: Math.floor(x * size.width), top: Math.floor(y * size.height), width: Math.floor(width * size.width), height: Math.floor(height * size.height) }).png().toBuffer();
+              regional.push(await ocrImageBuffer(crop, worker));
+            }
+          } finally { await worker.setParameters({ tessedit_pageseg_mode: "3" as import("tesseract.js").PSM }); }
+          pageText = regional.join("\n\n") + "\n\n" + pageText;
+        }
+      }
+      pageTexts[i - 1] = pageText;
     }
   } finally {
     await worker.terminate();
@@ -119,7 +141,7 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
     await rm(tmpDir, { recursive: true, force: true });
   }
 
-  return fullText;
+  return pageTexts.map((text, index) => `--- PAGE ${index + 1} ---\n${text}`).join("\n\n");
 }
 
 async function ocrImageBuffer(imgBuffer: Buffer, sharedWorker?: Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>): Promise<string> {

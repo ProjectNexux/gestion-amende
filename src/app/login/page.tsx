@@ -26,7 +26,7 @@ export default async function LoginPage({
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-600 text-white shadow-[0_18px_40px_-20px_rgba(49,88,212,0.8)]">
             <ShieldCheck size={24} strokeWidth={2} />
           </div>
-          <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">Gestion des amendes</p>
+          <p className="mt-5 text-xs font-semibold tracking-[0.2em] text-blue-300">Admin Optimove</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">Votre espace de suivi</h1>
           <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-white/70">Retrouvez vos contraventions, suivez vos dossiers et gérez vos démarches en un seul endroit.</p>
         </div>

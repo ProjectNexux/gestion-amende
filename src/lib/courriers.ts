@@ -35,7 +35,7 @@ export const COURRIER_TYPES: { key: CourrierTypeKey; label: string }[] = [
   { key: "satd", label: "Saisie administrative à tiers détenteur" },
   { key: "avis_cotisation", label: "Avis de cotisation" },
   { key: "urssaf", label: "URSSAF" },
-  { key: "document", label: "Document à classer" },
+  { key: "document", label: "Autre courrier" },
   { key: "client_envoi", label: "Document envoyé par le client" },
 ];
 

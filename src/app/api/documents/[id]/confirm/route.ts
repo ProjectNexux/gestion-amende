@@ -1,7 +1,7 @@
 import { documentSaveError } from "@/lib/document-save-error";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSociete, isAdminSession } from "@/lib/auth";
-import { getVisibleSocieteFilter } from "@/lib/org-scope";
+import { getVisibleSocieteFilter, isSocieteVisible } from "@/lib/org-scope";
 import { prisma } from "@/lib/prisma";
 import { commitDocumentAnalysis, type DocumentFields, type DuplicateAction, type DuplicateMatch } from "@/lib/document-import";
 
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   let scan;
   try {
-    scan = await prisma.emailScan.findFirst({ where: { id, ...(await getVisibleSocieteFilter()) } });
+    scan = await prisma.emailScan.findFirst({ where: { id, ...(await getVisibleSocieteFilter()) }, select: { id: true, societe: true, status: true } });
   } catch {
     // Most likely a transient DB connectivity issue — surfaced as a clean JSON error instead of
     // letting Next's default error page (non-JSON) reach the client and break res.json().
@@ -38,9 +38,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // always re-validate it exists (never auto-created from a client-supplied string).
   let targetSociete: string | undefined;
   if (isAdmin && typeof body.societe === "string" && body.societe.trim()) {
-    const requested = await prisma.societe.findUnique({ where: { nom: body.societe.trim() } });
-    if (!requested) return NextResponse.json({ error: "Société introuvable." }, { status: 400 });
-    targetSociete = requested.nom;
+    const requested = body.societe.trim();
+    if (!(await isSocieteVisible(requested))) return NextResponse.json({ error: "Société introuvable." }, { status: 400 });
+    targetSociete = requested;
+  }
+  if (duplicate && duplicateAction === "rattacher") {
+    const where = { id: duplicate.id, societe: targetSociete ?? scan.societe };
+    const existing = duplicate.kind === "numAvis"
+      ? await prisma.contravention.findFirst({ where, select: { id: true } })
+      : await prisma.courrier.findFirst({ where, select: { id: true } });
+    if (!existing) return NextResponse.json({ error: "Dossier de rattachement introuvable." }, { status: 400 });
   }
   const visibleClient = isAdmin ? body.visibleClient === true : false;
 

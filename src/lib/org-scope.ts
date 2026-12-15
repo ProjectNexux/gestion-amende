@@ -7,6 +7,7 @@
 // TOUTES les sociétés de la base, toutes organisations confondues) par un filtre toujours borné à
 // l'organisation du membre gestionnaire connecté.
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isAdminSession, getUserId, getSociete } from "@/lib/auth";
 
@@ -38,7 +39,7 @@ export async function getCurrentOrgRole(): Promise<OrgRole | null> {
  * - ni l'un ni l'autre -> { societe: "__aucune__" } (aucune ligne ne peut matcher, jamais un
  *   `{}` qui renverrait tout par erreur)
  */
-export async function getVisibleSocieteFilter(): Promise<{ societe: string } | { societe: { in: string[] } }> {
+const visibleSocieteFilter = cache(async (): Promise<{ societe: string } | { societe: { in: string[] } }> => {
   if (await isAdminSession()) {
     const organizationId = await getCurrentOrganizationId();
     if (!organizationId) return { societe: "__aucune__" };
@@ -47,6 +48,10 @@ export async function getVisibleSocieteFilter(): Promise<{ societe: string } | {
   }
   const societe = await getSociete();
   return { societe: societe ?? "__aucune__" };
+});
+
+export async function getVisibleSocieteFilter() {
+  return visibleSocieteFilter();
 }
 
 /** Les noms de société visibles pour la session courante — utile quand le where a besoin du

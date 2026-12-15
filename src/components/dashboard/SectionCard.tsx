@@ -34,8 +34,8 @@ export function SectionCard({
   id?: string;
 }) {
   return (
-    <div id={id} className={cn("rounded-2xl border border-slate-200/70 shadow-card scroll-mt-24", tintClasses[tint], className)}>
-      <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-[18px]">
+    <div id={id} className={cn("min-w-0 max-w-full rounded-2xl border border-slate-200/70 shadow-card scroll-mt-24", tintClasses[tint], className)}>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-2 pt-[18px]">
         <div>
           <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900">
             {Icon && <Icon size={16} className="text-blue-600" />}
@@ -44,7 +44,7 @@ export function SectionCard({
           {description && <p className="mt-0.5 text-[12.5px] text-slate-400">{description}</p>}
         </div>
         {action && (
-          <Link href={action.href} className="shrink-0 text-xs font-semibold text-blue-600 transition-colors hover:text-blue-700">
+          <Link href={action.href} className="inline-flex min-h-11 items-center rounded-md shrink-0 text-xs font-semibold text-blue-600 transition-colors hover:text-blue-700">
             {action.label} →
           </Link>
         )}

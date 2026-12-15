@@ -1,4 +1,5 @@
-export type CategorySlice = { label: string; value: number; color: string }; // color: any valid CSS color
+import Link from "next/link";
+export type CategorySlice = { label: string; value: number; color: string; href?: string }; // color: any valid CSS color
 
 /** Donut built with a CSS conic-gradient (no charting library installed/needed for a single static ring). */
 export function CategoryDonut({ segments, total }: { segments: CategorySlice[]; total: number }) {
@@ -30,15 +31,14 @@ export function CategoryDonut({ segments, total }: { segments: CategorySlice[]; 
         ) : (
           withValue.map((s) => {
             const pct = total > 0 ? Math.round((s.value / total) * 100) : 0;
-            return (
-              <div key={s.label} className="flex items-center gap-2 text-[12px] leading-snug">
+            const content = <>
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-                <span className="min-w-0 flex-1 truncate text-slate-600">{s.label}</span>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-slate-600">{s.label}</span>
                 <span className="shrink-0 whitespace-nowrap font-semibold text-slate-900">
                   {s.value} <span className="font-normal text-slate-400">({pct}%)</span>
                 </span>
-              </div>
-            );
+              </>;
+            return s.href ? <Link key={s.label} href={s.href} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-[12px] leading-snug transition-colors hover:bg-slate-50 hover:text-brand-700">{content}</Link> : <div key={s.label} className="flex min-h-11 items-center gap-2 px-2 text-[12px] leading-snug">{content}</div>;
           })
         )}
       </div>

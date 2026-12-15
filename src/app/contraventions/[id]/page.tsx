@@ -1,3 +1,8 @@
+import { fineFileName } from "@/lib/fine-file-name";
+import { FineFileNameForm } from "./FineFileNameForm";
+import { AnalyzeFineButton } from "./AnalyzeFineButton";
+import { fineExtras } from "@/lib/fine-fields";
+import { InlineDocument } from "@/components/InlineDocument";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -47,13 +52,17 @@ export default async function EditContraventionPage({ params, searchParams }: { 
   const sp = searchParams ? await searchParams : {};
   const from = Array.isArray(sp.from) ? sp.from[0] : sp.from;
   const listHref = from && VIEW_LABELS[from] ? `/contraventions?view=${from}` : "/contraventions";
-  const [item, vehicules, conducteurs] = await Promise.all([
-    prisma.contravention.findFirst({ where: { id, ...(await getVisibleSocieteFilter()) } }),
-    prisma.vehicule.findMany({ where: await getVisibleSocieteFilter(), orderBy: { immatriculation: "asc" } }),
-    prisma.conducteur.findMany({ where: await getVisibleSocieteFilter(), orderBy: { nom: "asc" } }),
-  ]);
+  const scope = await getVisibleSocieteFilter();
+  const item = await prisma.contravention.findFirst({ where: { id, ...scope } });
   if (!item) notFound();
 
+  const [scan, vehicules, conducteurs] = await Promise.all([
+    prisma.emailScan.findFirst({ where: { contraventionId: id }, orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, fileMime: true, parsedData: true } }),
+    prisma.vehicule.findMany({ where: { societe: item.societe }, select: { id: true, immatriculation: true, marque: true, modele: true }, orderBy: { immatriculation: "asc" } }),
+    prisma.conducteur.findMany({ where: { societe: item.societe }, select: { id: true, prenom: true, nom: true }, orderBy: { nom: "asc" } }),
+  ]);
+  const extras = fineExtras(scan?.parsedData);
+  const displayFileName = scan ? fineFileName(item, scan) : null;
   const updateWith = updateContraventionAction.bind(null, id);
 
   return (
@@ -85,10 +94,14 @@ export default async function EditContraventionPage({ params, searchParams }: { 
           <Badge tone={statutTone(item.statutPaiement, "paiement")} className="text-xs">
             {item.statutPaiement}
           </Badge>
+          <button type="submit" form="pv-edit-form" className="btn-primary">Enregistrer</button>
+          {isAdmin && scan && <Link href={`/courriers/traitement?kind=pv&id=${id}`} className="btn-secondary">Traiter l’avis</Link>}
           {isAdmin && (
             <TransmettreClientButton
               kind="contravention"
               id={item.id}
+              fileName={displayFileName ?? undefined}
+              fileMime={scan?.fileMime}
               detectedSociete={item.societe}
               transmission={item.transmissionClient as TransmissionClientInfo | null}
             />
@@ -96,8 +109,8 @@ export default async function EditContraventionPage({ params, searchParams }: { 
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
           {/* Résumé rapide */}
           <div className="grid gap-3 md:grid-cols-2">
             <div className="card p-4">
@@ -118,16 +131,34 @@ export default async function EditContraventionPage({ params, searchParams }: { 
             </div>
           </div>
 
+          {scan && <div className="card space-y-3 p-4">
+            <h2 className="text-sm font-semibold">Avis original et informations complémentaires</h2>
+            <FineFileNameForm id={id} initialName={displayFileName!} />
+            <AnalyzeFineButton id={id} />
+            <dl className="space-y-2 text-sm">
+              {extras.dateAvis != null && <div>Date de l’avis : <strong>{extras.dateAvis}</strong></div>}
+              {extras.echeanceSource != null && <div>Échéance calculée depuis l’avis : <strong>{extras.echeanceSource}</strong></div>}
+              {extras.vitesseRetenue != null && <div>Vitesse retenue : <strong>{extras.vitesseRetenue} km/h</strong></div>}
+              {extras.montantMinore != null && <div>Amende minorée : <strong>{fmtMoney(Number(extras.montantMinore))}</strong></div>}
+              {extras.montantMajore != null && <div>Amende majorée : <strong>{fmtMoney(Number(extras.montantMajore))}</strong></div>}
+              {extras.numeroTelepaiement != null && <div>N° de télépaiement : <strong>{extras.numeroTelepaiement}</strong></div>}
+              {extras.cleTelepaiement != null && <div>Clé de télépaiement : <strong>{extras.cleTelepaiement}</strong></div>}
+            </dl>
+            <p className="text-xs text-slate-500">Les champs non détectés restent à vérifier sur le document avant transmission.</p>
+          </div>}
+          {item.conducteurId && <Link href={`/conducteurs/${item.conducteurId}`} className="btn-secondary">Consulter la fiche du conducteur renseigné</Link>}
           {/* Formulaire modification */}
           <div className="card p-6">
             <h2 className="text-lg font-semibold mb-4">Modifier le dossier</h2>
             <ContraventionForm
+              key={`${item.id}:${item.rawOcrText ? "read" : "unread"}`}
               action={updateWith}
+              formId="pv-edit-form"
               initial={item}
               vehicules={vehicules.map((v) => ({ id: v.id, label: `${v.immatriculation} — ${v.marque ?? ""} ${v.modele ?? ""}` }))}
               conducteurs={conducteurs.map((c) => ({ id: c.id, label: `${c.prenom} ${c.nom}` }))}
               showStatutBlocks={false}
-              submitLabel="Mettre à jour le dossier"
+              submitLabel="Enregistrer"
             />
           </div>
 
@@ -141,7 +172,8 @@ export default async function EditContraventionPage({ params, searchParams }: { 
         </div>
 
         {/* Actions sidebar */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
+          {scan && <InlineDocument fileUrl={`/api/scan-email/${scan.id}`} fileName={displayFileName!} fileMime={scan.fileMime} />}
           <DetailActions
             id={id}
             currentDenonciation={item.statutDenonciation}

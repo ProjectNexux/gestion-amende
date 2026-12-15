@@ -1,3 +1,5 @@
+import { TransmettreClientButton } from "@/components/TransmettreClientModal";
+import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { Eye, Pencil, Trash2, Paperclip, IdCard } from "lucide-react";
@@ -64,6 +66,7 @@ export default async function CertificatsImmatriculationPage() {
                 <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
                 <td className="p-3">
                   <div className="flex items-center justify-end gap-1">
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

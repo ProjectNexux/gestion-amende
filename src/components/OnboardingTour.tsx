@@ -14,7 +14,7 @@ type Slide = { icon: LucideIcon; title: string; body: string; cta?: { label: str
 const SLIDES: Slide[] = [
   {
     icon: Sparkles,
-    title: "Bienvenue dans ScanAppAmendes",
+    title: "Bienvenue dans AdminOptimove",
     body: "Cette courte visite vous présente les grandes zones de l'application en moins d'une minute. Vous pouvez la passer à tout moment et la relancer plus tard depuis « Aide et assistance ».",
   },
   {

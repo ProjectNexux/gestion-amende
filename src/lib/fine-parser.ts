@@ -7,6 +7,8 @@
 
 export type ParsedFine = {
   numAvis?: string;
+  dateAvis?: string;
+  echeanceSource?: string;
   dateReceptionAvis?: string; // dd/mm/yyyy (date de l'avis / réception)
   dateInfraction?: string; // dd/mm/yyyy
   heureInfraction?: string; // HH:MM
@@ -20,26 +22,25 @@ export type ParsedFine = {
   montantAmende?: number;
   dateLimitePaiement?: string;
   pointsRetires?: number;
+  vitesseRetenue?: number;
+  montantMinore?: number;
+  montantMajore?: number;
+  numeroTelepaiement?: string;
+  cleTelepaiement?: string;
 };
 
 // Normalise les caractères OCR (O→0, l→1, etc. sur les zones numériques)
 function normalize(s: string) {
   return s
+    .replace(/[’‘]/g, "'")
     .replace(/\u00A0/g, " ")
     .replace(/[\r\t]+/g, " ")
     .replace(/ +/g, " ");
 }
 
 const reImmat = /([A-Z]{2})[\s\-–—·.]{0,2}(\d{3})[\s\-–—·.]{0,2}([A-Z]{2})/gi;
-const reDate = /\b(\d{2})[\/.-](\d{2})[\/.-](\d{4})\b/;
-const reHeure = /\b(\d{1,2})[hH:](\d{2})\b/;
-const reMontant = /(\d{1,4}(?:[ .,]\d{3})*(?:[,.]\d{2})?)\s*€/;
-const reVitesse = /(\d{2,3})\s*km\/?h/gi;
-const reAvis = /(?:N[°ºo]?\s*(?:d[''']?avis|avis)\s*[:#]?\s*)([0-9A-Z\-\/]{8,})/i;
-const reAvisFallback = /\b(\d{10,}(?:[-\d]{3,}){0,5})\b/;
 const reTelepaiement = /(?:n[°ºo]?\s*de\s*)?t[ée]l[ée]paiement\s*[:#]?\s*([0-9\s]{8,24})/i;
 const reCleTelepaiement = /\bcl[ée]\s*[:#]?\s*(\d{2,3})\b/i;
-const rePoints = /(\d)\s*point/i;
 
 const natures: { pattern: RegExp; label: string }[] = [
   { pattern: /exc[èe]s\s+de\s+vitesse[^.\n]*(?:<\s*5\s*km)/i, label: "Excès de vitesse < 5 km/h" },
@@ -58,7 +59,7 @@ const natures: { pattern: RegExp; label: string }[] = [
   { pattern: /voie\s+r[ée]serv[ée]e/i, label: "Circulation sur voie réservée" },
   { pattern: /plaque.*illisible/i, label: "Plaque d'immatriculation illisible" },
   { pattern: /non\s+d[ée]signation/i, label: "Non désignation d'une personne physique" },
-  { pattern: /t[ée]l[ée]phone|portable\s+(?:en\s+)?main/i, label: "Usage du téléphone au volant" },
+  { pattern: /usage[^.\n]{0,35}t[ée]l[ée]phone|t[ée]l[ée]phone[^.\n]{0,35}(?:main|conduis)|portable\s+(?:en\s+)?main/i, label: "Usage du téléphone au volant" },
   { pattern: /ceinture\s+de\s+s[ée]curit[ée]/i, label: "Non-port de la ceinture" },
   { pattern: /distance\s+(?:de\s+)?s[ée]curit[ée]/i, label: "Non-respect des distances de sécurité" },
   { pattern: /sens\s+interdit/i, label: "Circulation en sens interdit" },
@@ -193,16 +194,39 @@ export function findImmat(text: string): string | undefined {
   return undefined;
 }
 
+const DATE_VALUE = "(\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{4})";
+
+function validFrenchDate(value?: string) {
+  if (!value) return undefined;
+  const [day, month, year] = value.replace(/\s/g, "").split(/[/.-]/).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  return [String(day).padStart(2, "0"), String(month).padStart(2, "0"), year].join("/");
+}
+
+function findNoticeNumber(text: string) {
+  const labels = /(?:\b(?:n\s*[°ºo.]|num[ée]ro)\s*(?:de\s+l[' ]\s*|d[' ]\s*)?avis(?:\s+de\s+contravention)?\b|\bavis(?:\s+de\s+contravention)?\s+(?:n\s*[°ºo.]|num[ée]ro))/gi;
+  const values = new Set<string>();
+  const ocrDigits: Record<string, string> = { O: "0", I: "1", L: "1", S: "5", B: "8", Z: "2" };
+  for (const match of text.matchAll(labels)) {
+    const tail = text.slice(match.index + match[0].length);
+    const value = tail.match(/^[ \t:;#=-]*(?:\n[ \t]*)?([0-9OILSBZ][0-9OILSBZ -]{6,30})(?=$|[^a-z0-9])/i)?.[1]?.trim();
+    if (!value) continue;
+    const compact = value.replace(/[ -]/g, "").toUpperCase();
+    if (compact.length < 8 || compact.length > 14 || (compact.match(/[A-Z]/g)?.length ?? 0) > 2) continue;
+    values.add(compact.replace(/[OILSBZ]/g, (letter) => ocrDigits[letter]));
+  }
+  return values.size === 1 ? values.values().next().value : undefined;
+}
+
 export function parseFine(rawText: string, knownPlates: string[] = []): ParsedFine {
-  const text = normalize(rawText);
+  const text = normalize(rawText).replace(/\|/g, " ");
   const lower = text.toLowerCase();
   const result: ParsedFine = {};
 
   // Cas ANTAI / carte de paiement : "Date de l'avis"
-  const dateAvis = text.match(/date\s+de\s+l[''']?avis[^\d]{0,20}(\d{2}[\/.-]\d{2}[\/.-]\d{4})/i);
-  if (dateAvis) {
-    result.dateReceptionAvis = dateAvis[1].replace(/[.-]/g, "/");
-  }
+  const dateAvis = text.match(new RegExp("date\\s+(?:de\\s+l[' ]\\s*|d[' ]\\s*)avis(?:\\s+de\\s+contravention)?[ :]*\\s*" + DATE_VALUE, "i"));
+  result.dateAvis = result.dateReceptionAvis = validFrenchDate(dateAvis?.[1]);
 
   // Immatriculation : on cherche d'abord près d'un mot-clé, puis dans tout le texte.
   const detected = findImmat(text);
@@ -218,56 +242,65 @@ export function parseFine(rawText: string, knownPlates: string[] = []): ParsedFi
     }
   }
 
-  // Dates : on prend la 1ère après "date de l'infraction" si possible
   const dateLabels = [
-    /date\s+(?:de\s+l[''']?\s*)?infraction[^\d]{0,30}(\d{2}[\/.-]\d{2}[\/.-]\d{4})/i,
-    /constat[ée][^\d]{0,30}(\d{2}[\/.-]\d{2}[\/.-]\d{4})/i,
+    "date\\s*(?:[/&]\\s*heure\\s*)?(?:de\\s+l[' ]\\s*|de\\s+|d[' ]\\s*)?(?:infraction|constatation)\\b[ :–-]*\\s*(?:le\\s+)?",
+    "\\b(?:constat[ée]e?|commis[e]?)\\s*(?:le\\s+)?[ :–-]*",
+    "\\b(?:infraction|faits|commis[e]?)[^\\n]{0,50}?\\ble\\s+",
   ];
-  for (const re of dateLabels) {
-    const dm = text.match(re);
-    if (dm) {
-      result.dateInfraction = dm[1].replace(/[.-]/g, "/");
+  for (const label of dateLabels) {
+    const match = text.match(new RegExp(label + DATE_VALUE, "i"));
+    const date = validFrenchDate(match?.[1]);
+    if (date) {
+      result.dateInfraction = date;
+      const time = text.slice(match!.index! + match![0].length).match(/^[ \t]*(?:[àa][ \t]+)?(\d{1,2})[hH:](\d{2})/);
+      if (time && Number(time[1]) < 24 && Number(time[2]) < 60) result.heureInfraction = time[1].padStart(2, "0") + "h" + time[2];
       break;
     }
-  }
-  if (!result.dateInfraction) {
-    const all = text.match(reDate);
-    if (all) result.dateInfraction = `${all[1]}/${all[2]}/${all[3]}`;
   }
 
   // Date limite paiement
   const dlim = text.match(/(?:limite|avant le|paiement avant)[^\d]{0,30}(\d{2}[\/.-]\d{2}[\/.-]\d{4})/i);
-  if (dlim) result.dateLimitePaiement = dlim[1].replace(/[.-]/g, "/");
+  if (dlim) result.dateLimitePaiement = validFrenchDate(dlim[1]);
 
-  // Heure
-  const hm = text.match(reHeure);
-  if (hm) result.heureInfraction = `${hm[1].padStart(2, "0")}h${hm[2]}`;
+  // Read labelled values; generic speed thresholds and service opening hours are not offence data.
+  const time = text.match(/heure\s+(?:de\s+l['']?\s*)?(?:infraction)?[^\d\n]{0,15}(\d{1,2})[hH:](\d{2})/i)
+    ?? text.match(/(?:infraction|constat[ée]e?|commis[e]?)[^\n]{0,100}?(\d{1,2})[hH:](\d{2})/i);
+  if (!result.heureInfraction && time && Number(time[1]) < 24 && Number(time[2]) < 60) result.heureInfraction = `${time[1].padStart(2, "0")}h${time[2]}`;
 
-  // Montant
-  const mm = text.match(reMontant);
-  if (mm) {
-    const val = mm[1].replace(/[ .]/g, "").replace(",", ".");
-    const n = parseFloat(val);
-    if (!isNaN(n) && n > 0 && n < 5000) result.montantAmende = n;
+  const amount = (pattern: RegExp) => {
+    const match = text.match(pattern);
+    if (!match) return undefined;
+    const n = Number(match[1].replace(/[ .]/g, "").replace(",", "."));
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  };
+  result.montantMinore = amount(/(?:amende\s+(?:forfaitaire\s+)?minor[ée]e?|montant\s+minor[ée])[^\d\n]{0,20}(\d[\d .,]*)\s*(?:€|euros?|EUR)/i);
+  result.montantMajore = amount(/(?:amende\s+(?:forfaitaire\s+)?major[ée]e?|montant\s+major[ée])[^\d\n]{0,20}(\d[\d .,]*)\s*(?:€|euros?|EUR)/i);
+  result.montantAmende = amount(/(?:amende\s+forfaitaire(?!\s+(?:minor|major))|montant\s+(?:de\s+l['']?amende|[àa]\s+payer)|montant\s+forfaitaire)[^\d]{0,100}(\d[\d .,]*)\s*(?:€|euros?|EUR)/i);
+  if (result.montantAmende === undefined) {
+    const amounts = [...text.matchAll(/(\d{1,4}(?:[ .,]\d{3})*(?:[,.]\d{2})?)\s*(?:€|euros?|EUR)(?![a-z])/gi)];
+    if (amounts.length === 1 && result.montantMinore === undefined && result.montantMajore === undefined) {
+      result.montantAmende = Number(amounts[0][1].replace(/[ .]/g, "").replace(",", "."));
+    }
+  }
+  const speed = (label: string) => {
+    const m = text.match(new RegExp(`vitesse\\s+(?:${label})[^\\d\\n]{0,25}(\\d{1,3})\\s*km\\/?h`, "i"));
+    return m ? Number(m[1]) : undefined;
+  };
+  result.vitesseConstatee = speed("constat[ée]e|mesur[ée]e|enregistr[ée]e");
+  result.vitesseAutorisee = speed("(?:maximale\\s+)?autoris[ée]e|limit[ée]e");
+  result.vitesseRetenue = speed("retenue");
+  const points = text.match(/(?:retrait|perte)\s+(?:de\s+)?(\d{1,2})\s*points?|points?\s+retir[ée]s?\s*[:=-]?\s*(\d{1,2})/i);
+  if (points && Number(points[1] ?? points[2]) <= 12) result.pointsRetires = Number(points[1] ?? points[2]);
+  if (/(?:aucun\s+(?:retrait\s+de\s+)?point|pas\s+de\s+retrait\s+de\s+points?|retrait\s+de\s+0\s+point)/i.test(text)) result.pointsRetires = 0;
+
+  const labelledNature = text.match(/\b(?:nature|description|libell[ée])\s+de\s+l['’]\s*infraction[ \t:–-]*(?:\n[ \t]*)?([^\n]{6,240})/i)?.[1]?.trim();
+  if (labelledNature && !NATURE_NOISE.some(noise => noise.test(labelledNature)) && !/^(?:date|heure|lieu|avis|immatriculation)\b/i.test(labelledNature)) {
+    result.natureInfraction = labelledNature.split(/\s+(?:pr[ée]vue\s+par|date\s*\/\s*heure)\b/i)[0].trim();
   }
 
-  // Vitesse
-  const vits: number[] = [];
-  for (const vm of text.matchAll(reVitesse)) vits.push(parseInt(vm[1], 10));
-  if (vits.length >= 2) {
-    vits.sort((a, b) => a - b);
-    result.vitesseAutorisee = vits[0];
-    result.vitesseConstatee = vits[vits.length - 1];
-  } else if (vits.length === 1) {
-    result.vitesseConstatee = vits[0];
-  }
-
-  // Points retirés
-  const pm = text.match(rePoints);
-  if (pm) result.pointsRetires = parseInt(pm[1], 10);
-
-  // Nature
+  // Use document-wide keywords only when the labelled offence is unavailable.
   for (const n of natures) {
+    if (result.natureInfraction) break;
     if (n.pattern.test(lower)) {
       result.natureInfraction = n.label;
       break;
@@ -309,24 +342,29 @@ export function parseFine(rawText: string, knownPlates: string[] = []): ParsedFi
     }
   }
 
-  // N° avis
-  const am = text.match(reAvis);
-  if (am) {
-    result.numAvis = am[1];
-  } else {
-    const af = text.match(reAvisFallback);
-    if (af) result.numAvis = af[1];
+  const description = text.match(/description\s+de\s+l['']?infraction[^\n]*\n([\s\S]{10,400}?)(?:[-_\s]*pr[ée]vue\s+par|date\s*\/\s*heure|identification\s+du)/i);
+  if (description) {
+    const value = description[1].replace(/\s+/g, " ").trim();
+    if (value.length >= 10 && value.length <= 240) result.natureInfraction = value;
   }
-
-  // Fallback ANTAI : n° de télépaiement (+ clé) si le n° avis n'a pas été trouvé.
-  if (!result.numAvis) {
-    const tele = text.match(reTelepaiement);
-    if (tele) {
-      const teleNum = tele[1].replace(/\s+/g, "").trim();
-      const cle = text.match(reCleTelepaiement)?.[1];
-      result.numAvis = cle ? `${teleNum}-${cle}` : teleNum;
+  if (!result.dateLimitePaiement) {
+    const period = text.match(/si\s+vous\s+ne\s+payez[\s\S]{0,90}?(\d{1,3})\s+jours\s+[àa]\s+compter\s+du\s+(\d{2})[\/.-](\d{2})[\/.-](\d{4})/i);
+    if (period && Number(period[1]) > 0 && Number(period[1]) <= 365) {
+      const base = new Date(Date.UTC(Number(period[4]), Number(period[3]) - 1, Number(period[2])));
+      if (base.getUTCDate() === Number(period[2]) && base.getUTCMonth() === Number(period[3]) - 1) {
+        base.setUTCDate(base.getUTCDate() + Number(period[1]));
+        result.dateLimitePaiement = `${String(base.getUTCDate()).padStart(2, "0")}/${String(base.getUTCMonth()+1).padStart(2, "0")}/${base.getUTCFullYear()}`;
+        result.echeanceSource = `${period[1]} jours à compter du ${period[2]}/${period[3]}/${period[4]}, indiqué sur l’avis`;
+      }
     }
   }
+
+  // Notice and payment references are distinct; never substitute a random long number.
+  result.numAvis = findNoticeNumber(text);
+  const payment = text.match(reTelepaiement);
+  if (payment) result.numeroTelepaiement = payment[1].replace(/\s/g, "");
+  const paymentKey = text.match(reCleTelepaiement);
+  if (paymentKey) result.cleTelepaiement = paymentKey[1];
 
   // Lieu : ligne contenant "lieu" ou "commise" ou route nationale/autoroute
   const lieuPatterns = [
@@ -338,6 +376,8 @@ export function parseFine(rawText: string, knownPlates: string[] = []): ParsedFi
     const m = text.match(re);
     if (m) {
       let candidate = m[1].trim().split(/\s{2,}/)[0];
+      const following = text.slice((m.index ?? 0) + m[0].length).split("\n")[1]?.replace(/^[.\s]+/, "").trim();
+      if (following && /^[A-ZÀ-Ü][A-ZÀ-Ü ()\d'’,-]{2,50}$/.test(following) && !/^(DATE|HEURE|MONTANT|VITESSE|NATURE|IDENTIFICATION)\b/.test(following)) candidate += `, ${following}`;
       const isNoise = NATURE_NOISE.some((noise) => noise.test(candidate));
       if (!isNoise && candidate.length > 3) {
         result.lieuInfraction = candidate;

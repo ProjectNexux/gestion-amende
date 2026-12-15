@@ -1,3 +1,4 @@
+import { intakeMessageUids } from "@/lib/email-intake-uids";
 import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { classifyDocument } from "@/lib/document-classifier";
@@ -15,9 +16,8 @@ const MAX_FILE_SIZE = parseInt(process.env.SCAN_EMAIL_MAX_SIZE_MB ?? "25", 10) *
 const MIN_IMAGE_SIZE = 50 * 1024;
 const PDF_SPLIT_ENABLED = process.env.SCAN_PDF_SPLIT_ENABLED !== "false";
 const PDF_SPLIT_MIN_PAGES = Math.max(2, parseInt(process.env.SCAN_PDF_SPLIT_MIN_PAGES ?? "3", 10));
-const PDF_SPLIT_MAX_PAGES_PER_CHUNK = Math.max(1, parseInt(process.env.SCAN_PDF_SPLIT_MAX_PAGES_PER_CHUNK ?? "2", 10));
 const PDF_SPLIT_MAX_CHUNKS = Math.max(2, parseInt(process.env.SCAN_PDF_SPLIT_MAX_CHUNKS ?? "12", 10));
-const RECENT_LOOKBACK_HOURS = Math.max(1, parseInt(process.env.SCAN_EMAIL_RECENT_LOOKBACK_HOURS ?? "24", 10));
+const RECENT_LOOKBACK_HOURS = Math.max(1, parseInt(process.env.SCAN_EMAIL_RECENT_LOOKBACK_HOURS ?? "168", 10));
 const RECENT_FALLBACK_MAX_MESSAGES = Math.max(5, parseInt(process.env.SCAN_EMAIL_RECENT_MAX_MESSAGES ?? "20", 10));
 
 function log(msg: string) { console.log(`[EMAIL-SCAN] ${msg}`); }
@@ -118,7 +118,7 @@ function shouldStartNewChunk(previousPageText: string, currentPageText: string):
   return (typeBreak && headerBreak) || (headerBreak && prevMeaningful >= 120);
 }
 
-function computePdfRanges(pageTexts: string[]): PageRange[] {
+export function computePdfRanges(pageTexts: string[]): PageRange[] {
   if (pageTexts.length < PDF_SPLIT_MIN_PAGES) return [{ from: 1, to: pageTexts.length }];
 
   const ranges: PageRange[] = [];
@@ -127,11 +127,10 @@ function computePdfRanges(pageTexts: string[]): PageRange[] {
   for (let page = 2; page <= pageTexts.length; page += 1) {
     const previous = pageTexts[page - 2] ?? "";
     const current = pageTexts[page - 1] ?? "";
-    const currentChunkSize = page - start;
-    const forceSplitBySize = currentChunkSize >= PDF_SPLIT_MAX_PAGES_PER_CHUNK;
     const detectedBoundary = shouldStartNewChunk(previous, current);
 
-    if (forceSplitBySize || detectedBoundary) {
+    // Keep annexes with their notice; page count alone is not a document boundary.
+    if (detectedBoundary) {
       ranges.push({ from: start, to: page - 1 });
       start = page;
     }
@@ -399,14 +398,9 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
       // Bound intake so a large inbox cannot consume the entire cron duration
       // before OCR gets a chance to process any of the imported courriers.
       const unseen = await client.search({ seen: false }, { uid: true });
-      let messageUids = unseen ? unseen.slice(0, RECENT_FALLBACK_MAX_MESSAGES) : [];
-      let fetchedFromRecentFallback = false;
-      if (messageUids.length === 0) {
-        fetchedFromRecentFallback = true;
-        const since = new Date(Date.now() - RECENT_LOOKBACK_HOURS * 60 * 60 * 1000);
-        const recent = await client.search({ since }, { uid: true });
-        messageUids = recent ? recent.slice(-RECENT_FALLBACK_MAX_MESSAGES) : [];
-      }
+      const since = new Date(Date.now() - RECENT_LOOKBACK_HOURS * 60 * 60 * 1000);
+      const recent = await client.search({ since }, { uid: true });
+      const messageUids = intakeMessageUids(unseen, recent, RECENT_FALLBACK_MAX_MESSAGES);
       const fetched = [];
       if (messageUids.length > 0) {
         for await (const msg of client.fetch(messageUids,
@@ -416,8 +410,6 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
       }
 
       for (const msg of fetched) {
-        if (!fetchedFromRecentFallback && msg.flags?.has("\\Seen")) continue;
-
         try {
           const errorsBeforeMessage = errors.length;
           const source = msg.source;
