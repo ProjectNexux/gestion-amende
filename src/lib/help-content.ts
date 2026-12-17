@@ -43,20 +43,21 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     slug: "comprendre-le-tableau-de-bord",
     title: "Comprendre le tableau de bord",
-    summary: "Lire les 5 cartes prioritaires, la liste « À traiter aujourd'hui » et les blocs du bas.",
+    summary: "Séparer les échéances dépassées, les désignations et les scans en attente.",
     objectif: "Comprendre ce que chaque chiffre du tableau de bord signifie et où il vous emmène si vous cliquez dessus.",
     etapes: [
-      "Les 5 cartes en haut (« Documents reçus », « Documents à classer », « Dossiers prêts à envoyer », « Dossiers urgents », « Échéances proches ») sont toutes cliquables : chacune ouvre la liste déjà filtrée correspondante.",
-      "Le bloc « À traiter aujourd'hui » liste les dossiers les plus urgents, classés du plus prioritaire au moins prioritaire — cliquez sur une ligne pour ouvrir directement ce dossier.",
-      "« Activité documentaire » affiche l'évolution des documents reçus/classés/restants sur 7 jours, 30 jours ou 12 mois (boutons en haut du graphique).",
-      "En bas de page : « Documents récents », « Prochaines échéances », « Dossiers en retard » et « Activité récente » — chacun avec un lien « Tout voir » vers la liste complète.",
+      "Les retards sont séparés des désignations du conducteur à surveiller. Une contravention en retard figure une seule fois, même si sa désignation reste à vérifier.",
+      "Les dates de réception sont calculées à Paris. Les prêts à transmettre sont déjà inclus dans les deux périodes. Ouvrez une carte pour retrouver la liste correspondante.",
+      "Dans Diagnostic IA, consultez les motifs de contrôle ou préparez une analyse de cinq anciens scans maximum. Après confirmation, OpenAI propose des valeurs. Le classement, la validation et la transmission restent sous votre contrôle.",
+      "Le graphique regroupe les documents par date de réception. Les restants comprennent les documents non traités et partiellement traités de la période. Le compteur Visibles indique ceux accessibles sur le portail.",
+      "Ouvrez une catégorie ou un statut pour retrouver les documents concernés. Tout voir développe la liste des urgences ou des échéances lorsqu’elle dépasse l’aperçu.",
       "Survolez un badge de statut (ex. « En retard », « Payé ») pour afficher une explication au survol.",
     ],
     resultatAttendu: "Vous identifiez en un coup d'œil ce qui nécessite une action et vous savez cliquer pour l'ouvrir.",
     problemes: [
       {
         probleme: "Une carte affiche 0 alors que je m'attendais à un autre chiffre.",
-        solution: "Chaque carte compte uniquement les dossiers réels correspondant à sa définition exacte (ex. « Documents à classer » ne compte que les 50 scans les plus récents non encore classés) — ouvrez la carte pour vérifier le détail.",
+        solution: "Tous les courriers inclut aussi les saisies manuelles et les transmissions. À traiter exclut les transmissions terminées. Contraventions non transmises inclut les dossiers sans transmission enregistrée, même si des informations restent à vérifier.",
       },
     ],
     pageLink: { label: "Ouvrir la Vue d'ensemble", href: "/" },
@@ -68,7 +69,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     objectif: "Comprendre le circuit automatique par lequel un document scanné (imprimante ou e-mail) arrive dans l'application.",
     etapes: [
       "Un document envoyé par e-mail ou déposé par un scanner réseau est récupéré automatiquement toutes les minutes, sans aucune action de votre part.",
-      "Il apparaît dans « Courriers » → « Scans reçus » (menu de gauche) avec le statut « Reçu ».",
+      "Il apparaît dans « À traiter » → « Classement manuel et scans bruts » (menu de gauche) avec le statut « Reçu ».",
       "L'application lance ensuite l'analyse automatique du texte (statut « Analyse en cours »), puis tente de reconnaître le type de document.",
       "Si tout est reconnu avec certitude, un dossier est créé automatiquement (statut « Dossier créé »).",
       "Sinon, le document reste dans l'onglet « À classer » en attendant une classification manuelle (voir le guide « Classer un document »).",
@@ -77,14 +78,14 @@ export const HELP_GUIDES: HelpGuide[] = [
     problemes: [
       {
         probleme: "Un document envoyé il y a plusieurs minutes n'apparaît toujours pas.",
-        solution: "La récupération automatique tourne toutes les 60 secondes environ — rechargez la page « Scans reçus ». Si rien n'apparaît après quelques minutes, vérifiez avec votre équipe technique que la boîte e-mail de scan est bien active.",
+        solution: "La récupération automatique tourne toutes les cinq minutes — rechargez la page « Scans reçus ». Si rien n'apparaît après quelques minutes, vérifiez avec votre équipe technique que la boîte e-mail de scan est bien active.",
       },
       {
         probleme: "Le document apparaît avec le statut « Erreur ».",
         solution: "Ouvrez la ligne et utilisez le bouton « Relancer l'analyse », ou classez-le manuellement avec le bouton « Classer ».",
       },
     ],
-    pageLink: { label: "Ouvrir Scans reçus", href: "/admin/scans" },
+    pageLink: { label: "Ouvrir les scans bruts", href: "/admin/scans?classique=1" },
   },
   {
     slug: "classer-un-document",
@@ -92,11 +93,11 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: "Transformer un scan reçu en dossier réel (contravention, mise en demeure, etc.).",
     objectif: "Terminer manuellement la classification d'un document que l'analyse automatique n'a pas pu reconnaître avec certitude.",
     etapes: [
-      "Ouvrez « Courriers » → « Scans reçus », puis l'onglet « À classer ».",
+      "Ouvrez « À traiter » → « Classement manuel et scans bruts », puis l'onglet « À classer ».",
       "Cliquez sur « Voir » pour prévisualiser le document si vous avez besoin de le relire.",
       "Cliquez sur le bouton « Classer » de la ligne concernée — la fenêtre « Classer le document » s'ouvre.",
       "Choisissez le « Type de document » dans la liste déroulante (Contravention, Mise en demeure, Retard de paiement, Certificat d'immatriculation, etc.).",
-      "Cochez « Rendre visible dans le portail client » si le document doit être immédiatement transmis à la société concernée.",
+      "Cochez « Rendre visible dans le portail client » pour donner accès au document. Cette option seule ne crée pas de transmission.",
       "Ajoutez une « Note (optionnelle) » si besoin, puis validez avec le bouton « Classer ».",
     ],
     resultatAttendu: "Le document quitte l'onglet « À classer » et un dossier réel est créé, ouvrable depuis « Tous les courriers » ou la liste correspondante.",
@@ -114,7 +115,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: "Comprendre à quoi correspond exactement cet onglet et cette carte du tableau de bord.",
     objectif: "Savoir exactement quels documents apparaissent dans « À classer » et pourquoi.",
     etapes: [
-      "Un document apparaît dans « À classer » dans deux cas seulement : l'analyse automatique a échoué (statut « Erreur »), ou elle a réussi mais aucun dossier n'a encore été créé à partir de lui.",
+      "À classer regroupe les scans en erreur et les imports sans dossier encore reçus, en cours, analysés ou en attente de pièces. Toutes les dates sont prises en compte.",
       "Ce chiffre correspond exactement à celui affiché sur la carte « Documents à classer » du tableau de bord — cliquer sur la carte ouvre directement cette même liste.",
       "Une fois un document classé (voir le guide « Classer un document »), il quitte automatiquement cette liste.",
     ],
@@ -122,7 +123,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     problemes: [
       {
         probleme: "La liste semble vide alors que des scans récents existent.",
-        solution: "Seuls les scans encore « Reçu »/« Erreur »/« Analysé sans dossier » y figurent — les autres onglets (« Créés », « Erreurs », « Tous ») permettent de voir l'ensemble des scans.",
+        solution: "Vérifiez les filtres de la page À traiter. Choisissez Tous pour inclure également les dossiers créés.",
       },
     ],
     pageLink: { label: "Ouvrir les documents à classer", href: "/admin/scans?filter=to_review" },
@@ -139,6 +140,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Cochez les destinataires souhaités dans « Destinataires (utilisateurs actifs) », ou cliquez sur « Sélectionner tous les utilisateurs actifs ».",
       "Laissez cochée l'option « Notifier par e-mail les destinataires sélectionnés » si vous voulez qu'ils reçoivent un e-mail (décochez pour un partage silencieux, visible seulement dans leur portail).",
       "Cliquez sur « Confirmer la transmission ».",
+      "Transmis indique une transmission enregistrée, y compris les anciens dossiers avec destinataires sans date connue. Portail visible indique l’accès actuel. Un échec de notification ne retire pas cet accès.",
     ],
     resultatAttendu: "Le document devient « Visible » dans le portail de la société choisie, et les destinataires cochés reçoivent un e-mail de notification si l'option était activée.",
     problemes: [
@@ -163,7 +165,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Dans le bloc « Dénonciation », choisissez le statut réel : « À effectuer », « Effectuée » ou « Non applicable ».",
       "Dans le bloc « Paiement », choisissez : « En attente », « Payé », « En retard » ou « Contesté ».",
       "Utilisez « + Ajouter une note » pour consigner une information utile sur le dossier.",
-      "Basculez « Visible par le client » / « Masqué au client » pour décider si la société cliente voit ce dossier dans son portail.",
+      "Utilisez « Afficher sur le portail » ou « Masquer du portail » pour changer la visibilité. Le statut de transmission reste inchangé.",
     ],
     resultatAttendu: "Le statut affiché dans les listes (« À dénoncer », « Paiement en attente », « Payé », « En retard », « Terminé ») reflète toujours l'état réel du dossier.",
     problemes: [
@@ -255,10 +257,10 @@ export const HELP_GUIDES: HelpGuide[] = [
       { probleme: "Un dossier affiche « À vérifier ».", solution: "Les informations extraites automatiquement doivent être relues — ouvrez le dossier et corrigez les champs avant de le transmettre au client." },
       { probleme: "Le client ne voit pas un document que j'ai pourtant traité.", solution: "Vérifiez que le badge affiche « Visible » (et non « Masquée ») sur la ligne du document, et que le compte utilisateur du client est bien « Actif »." },
       { probleme: "Un lien d'invitation ou de création de compte a expiré.", solution: "Utilisez « Renvoyer l'invitation » (compte utilisateur) ou « Régénérer le lien » (ancien accès partagé société) pour en générer un nouveau." },
-      { probleme: "Aucun nouveau document n'arrive automatiquement depuis un moment.", solution: "La récupération automatique tourne en tâche de fond toutes les minutes — rechargez « Scans reçus » ; si rien ne change après plusieurs minutes, contactez votre équipe technique pour vérifier la boîte e-mail de scan." },
+      { probleme: "Aucun nouveau document n'arrive automatiquement depuis un moment.", solution: "La récupération automatique tourne en tâche de fond toutes les cinq minutes — rechargez « Scans reçus » ; si rien ne change après plusieurs minutes, contactez votre équipe technique pour vérifier la boîte e-mail de scan." },
       { probleme: "Je ne retrouve plus un client ou un dossier précis.", solution: "Utilisez la recherche globale en haut de l'écran (icône loupe) — elle cherche à la fois parmi les clients, contraventions et documents." },
     ],
-    pageLink: { label: "Ouvrir Scans reçus", href: "/admin/scans" },
+    pageLink: { label: "Ouvrir les scans bruts", href: "/admin/scans?classique=1" },
   },
 ];
 

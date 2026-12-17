@@ -1,5 +1,7 @@
 "use client";
 
+import {useEffect,useState} from "react";
+import { useSidebarHover } from "@/lib/useSidebarHover";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -26,8 +28,7 @@ import {
   LifeBuoy,
   Layers,
   Send,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Settings, ChevronUp,
   X,
 } from "lucide-react";
 
@@ -46,7 +47,7 @@ type NavItem = {
   adminOnly?: boolean;
 };
 
-type NavSection = {
+export type NavSection = {
   label: string;
   items: NavItem[];
 };
@@ -58,8 +59,8 @@ const NAV_SECTIONS: NavSection[] = [
     label: "Traitement documentaire",
     items: [
       { href: "/", label: "Vue d'ensemble", icon: <LayoutGrid {...ICON} />, match: (p) => p === "/" },
-      { href: "/admin/scans", label: "Documents reçus", icon: <Inbox {...ICON} />, match: (p) => p.startsWith("/admin/scans") },
-      { href: "/courriers/a-transmettre", label: "Dossiers à transmettre", icon: <Send {...ICON} />, match: (p) => p.startsWith("/courriers/a-transmettre") },
+      { href: "/admin/scans", label: "À traiter", icon: <Inbox {...ICON} />, match: (p) => p.startsWith("/admin/scans") },
+      ...([["verifier","À vérifier",FileWarning],["pret","Prêts à transmettre",Send],["bloque","Bloqués",ShieldCheck],["transmis","Transmis",MailOpen],["lots","Historique des lots",Layers],["scanners","Scanners",Inbox]] as const).map(([id,label,Icon])=>({href:"/admin/traitement/"+id,label,icon:<Icon {...ICON}/>,match:(p:string)=>p==="/admin/traitement/"+id,adminOnly:true})),
       { href: "/courriers", label: "Tous les courriers", icon: <Mail {...ICON} />, match: (p) => p === "/courriers" || p.startsWith("/courriers/traitement") },
     ],
   },
@@ -104,169 +105,77 @@ const ACCOUNTING_SECTIONS: NavSection[] = [{
   ],
 }];
 
-export function Sidebar({
-  societe,
-  admin = false,
-  collapsed,
-  onToggleCollapsed,
-  mobileOpen,
-  onCloseMobile,
-}: {
-  societe: string | null;
-  admin?: boolean;
-  collapsed: boolean;
-  onToggleCollapsed: () => void;
-  mobileOpen: boolean;
-  onCloseMobile: () => void;
-}) {
-  const pathname = usePathname();
-
-  const accounting = pathname === "/comptabilite" || pathname.startsWith("/comptabilite/");
-  const sections = (accounting ? ACCOUNTING_SECTIONS : NAV_SECTIONS).map((section) => ({
-    ...section,
-    items: section.items.filter((item) => (admin || !item.adminOnly)),
-  })).filter((section) => section.items.length > 0);
-
-  return (
-    <>
-      {/* Mobile backdrop */}
-      {mobileOpen && (
-        <button
-          type="button"
-          aria-label="Fermer le menu"
-          onClick={onCloseMobile}
-          className="fixed inset-0 z-[75] bg-navy-950/50 backdrop-blur-sm lg:hidden"
-        />
-      )}
-
-      <aside
-        aria-label="Navigation principale"
-        onKeyDown={(event) => { if (event.key === "Escape") onCloseMobile(); }}
-        className={[
-          "fixed inset-y-0 left-0 z-[80] flex flex-col border-r border-white/10 bg-navy-950 text-slate-200",
-          collapsed ? "w-[252px] lg:w-[64px]" : "w-[252px]",
-          mobileOpen ? "translate-x-0" : "max-lg:invisible max-lg:-translate-x-full",
-        ].join(" ")}
-      >
-        {/* Brand + collapse control */}
-        <div className={`flex h-[72px] shrink-0 items-center gap-2.5 border-b border-white/10 ${collapsed ? "justify-center px-2" : "px-4"}`}>
-          <Link href="/" aria-label="Accueil AdminOptimove" className={`${collapsed ? "hidden" : "flex"} min-w-0 flex-1 items-center gap-2.5`}>
-            <div className={`grid shrink-0 place-items-center bg-brand-600 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)] ${collapsed ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl"}`}>
-              <ShieldCheck size={18} strokeWidth={2} />
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="truncate text-[14.5px] font-semibold leading-tight text-white">AdminOptimove</div>
-                <div className="truncate text-[11px] leading-tight text-slate-400">Gestion documentaire</div>
-              </div>
-            )}
-          </Link>
-          {/* Desktop collapse toggle */}
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            aria-label={collapsed ? "Déployer le menu" : "Réduire le menu"}
-            title={collapsed ? "Déployer le menu" : "Réduire le menu"}
-            className="hidden shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:grid"
-          >
-            {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.75} /> : <PanelLeftClose size={18} strokeWidth={1.75} />}
-          </button>
-          {/* Touch drawer close */}
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            aria-label="Fermer le menu"
-            className="grid shrink-0 place-items-center rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
-          >
-            <X size={18} strokeWidth={1.75} />
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3 text-sm scrollbar-thin">
-          <div className={`grid gap-1 rounded-xl bg-white/[0.05] p-1 ${collapsed ? "grid-cols-1" : "grid-cols-2"}`}>
-            {[
-              { href: "/", label: "Admin", icon: ShieldCheck, active: !accounting },
-              { href: "/comptabilite", label: "Compta", icon: ReceiptEuro, active: accounting },
-            ].map(({ href, label, icon: Icon, active }) => (
-              <Link key={href} href={href} title={label} aria-label={label} aria-current={active ? "true" : undefined}
-                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-xs font-medium ${active ? "bg-brand-600 text-white" : "text-slate-300 hover:bg-white/10"}`}>
-                <Icon size={16} />
-                {!collapsed && label}
-              </Link>
-            ))}
+export function Sidebar({societe,admin=false,clientSections}:{societe:string;admin?:boolean;clientSections?:NavSection[]}) {
+  const pathname=usePathname();
+  const client=!!clientSections;
+  const {rail,expanded,mobile,setMobile,enter,leave,setKeyboard,settings,setSettings,prefs,busy,save,canStyle}=useSidebarHover();
+  const [counts,setCounts]=useState<Record<string,number>>({});
+  useEffect(()=>{
+    setCounts({});
+    const update=(e:Event)=>setCounts((e as CustomEvent).detail);
+    window.addEventListener("centre-counts",update);window.dispatchEvent(new Event("centre-request"));
+    return ()=>window.removeEventListener("centre-counts",update);
+  },[pathname]);
+  const accounting=pathname==="/comptabilite"||pathname.startsWith("/comptabilite/");
+  const sections=clientSections??(accounting?ACCOUNTING_SECTIONS:NAV_SECTIONS);
+  const close=()=>{setMobile(false);setSettings(false)};
+  const brand=client?"Portail société":"Gestion documentaire";
+  const Logo=client?Building2:ShieldCheck;
+  return <>
+    {mobile&&<button type="button" className="ca-scrim" tabIndex={-1} aria-label="Fermer la navigation" onClick={close}/>}
+    <aside ref={rail} id="primary-nav" className="ca-nav" aria-label="Navigation principale"
+      data-expanded={expanded} data-mobile={mobile} data-client={client}
+      onMouseEnter={enter} onMouseLeave={leave}
+      onFocus={e=>{if(e.target.matches(":focus-visible"))setKeyboard(true)}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)){setKeyboard(false);if(e.relatedTarget)setSettings(false)}}}
+      onKeyDown={e=>{if(e.key==="Tab")setKeyboard(true)}}>
+      <div className="ca-brand">
+        <Link href={client?"/client":"/"} onClick={close} title="CoreAdmin" aria-label="CoreAdmin">
+          <span><Logo size={20}/></span><div className="ca-caption"><b>CoreAdmin</b><small>{brand}</small></div>
+        </Link>
+        <button type="button" aria-label="Fermer le menu" className="ca-mobile ca-close" onClick={close}><X size={20}/></button>
+      </div>
+      <nav className="ca-links">
+        {!client && <div className="ca-switch">
+          {[{href:"/",label:"Admin",icon:ShieldCheck,active:!accounting},{href:"/comptabilite",label:"Compta",icon:ReceiptEuro,active:accounting}].map(({href,label,icon:Icon,active})=>
+            <Link key={href} href={href} className="ca-row" aria-label={label} title={label} onClick={close} aria-current={active?"true":undefined}>
+              <Icon {...ICON}/><span className="ca-caption">{label}</span>
+            </Link>)}
+        </div>}
+        {sections.map(section=>{
+          const items=section.items.filter(item=>admin||!item.adminOnly);
+          if(!items.length)return null;
+          return <div key={section.label}>
+            <div className="ca-section"><span className="ca-caption">{section.label}</span></div>
+            {items.map(item=><Link className="ca-row" key={item.href} href={item.href} onClick={close}
+              prefetch={item.href==="/courriers"||item.href==="/admin/scans"?true:undefined}
+              aria-label={item.label} title={item.label} aria-current={item.match(pathname)?"page":undefined}>
+              {item.icon}<span className="ca-caption">{item.label}</span>
+              {counts[item.href]!=null&&<span className="ca-count ca-caption">{counts[item.href]}</span>}
+            </Link>)}
           </div>
-          {sections.map((section) => (
-            <div key={section.label}>
-              {(
-                <div aria-hidden={collapsed} className={`h-7 px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-500 ${collapsed ? "invisible" : ""}`}>
-                  {section.label}
-                </div>
-              )}
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const active = item.match(pathname);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      prefetch={item.href === "/courriers" || item.href === "/admin/scans" ? true : undefined}
-                      aria-label={item.label}
-                      aria-current={active ? "page" : undefined}
-                      title={collapsed ? item.label : undefined}
-                      className={[
-                        "group relative flex min-h-11 items-center gap-3 rounded-lg text-[13px] transition-colors duration-150",
-                        collapsed ? "justify-center px-1.5 py-2" : "px-2.5 py-2",
-                        active ? "bg-white/[0.1] font-medium text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
-                      ].join(" ")}
-                    >
-                      {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-400" />}
-                      <span className={"shrink-0 " + (active ? "text-brand-300" : "text-slate-400 group-hover:text-slate-200")}>{item.icon}</span>
-                      {!collapsed && <span className="truncate">{item.label}</span>}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        {/* Export action */}
-        <div className="border-t border-white/10 px-2.5 py-2">
-          <a
-            href="/api/export"
-            title="Export Excel"
-            className={"flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center !px-1.5 !py-1.5" : "")}
-          >
-            <Download size={18} strokeWidth={1.75} className="shrink-0" />
-            {!collapsed && <span>Export Excel</span>}
-          </a>
-        </div>
-
-        {societe && (
-          <div className="border-t border-white/10 px-2.5 py-2.5">
-            <div className={"mb-1.5 flex items-center gap-2.5 rounded-lg px-1 py-1 " + (collapsed ? "justify-center !px-0 !py-1.5" : "")}>
-              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.1] text-[13px] font-semibold text-white">
-                {societe.charAt(0).toUpperCase()}
-              </div>
-              {!collapsed && (
-                <div className="min-w-0 leading-tight">
-                  <div className="truncate text-[12.5px] font-medium text-white">{societe}</div>
-                  <div className="truncate text-[11px] text-slate-400">{admin ? "Administrateur" : "Membre"}</div>
-                </div>
-              )}
-            </div>
-            <form action="/api/logout" method="POST">
-              <button
-                title="Déconnexion"
-                className={"flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white " + (collapsed ? "justify-center !px-1.5 !py-1.5" : "")}
-              >
-                <LogOut size={18} strokeWidth={1.75} className="shrink-0" />
-                {!collapsed && <span>Déconnexion</span>}
-              </button>
-            </form>
-          </div>
-        )}
-      </aside>
-    </>
-  );
+        })}
+      </nav>
+      <div className="ca-bottom">
+        {!client&&<a href="/api/export" className="ca-row" title="Export Excel" aria-label="Export Excel"><Download {...ICON}/><span className="ca-caption">Export Excel</span></a>}
+        {client&&<Link href="/client/profil" title="Mon profil" aria-label="Mon profil" className="ca-row" aria-current={pathname==="/client/profil"?"page":undefined} onClick={close}><Users {...ICON}/><span className="ca-caption">Mon profil</span></Link>}
+        <button className="ca-row" type="button" aria-expanded={settings} onClick={()=>setSettings(!settings)} title="Paramètres" aria-label="Paramètres">
+          <Settings {...ICON}/><span className="ca-caption">Paramètres</span><ChevronUp className="ca-caption ca-chevron" size={14}/>
+        </button>
+        {settings&&<div className="ca-settings">
+          <label>Apparence<select value={prefs.theme} disabled={busy} onChange={e=>save({theme:e.target.value})}>
+            <option value="system">Système</option><option value="light">Clair</option><option value="dark">Sombre</option>
+          </select></label>
+          {canStyle&&<form onSubmit={e=>{e.preventDefault();save({accent:String(new FormData(e.currentTarget).get("accent"))})}}>
+            <label>Couleur de l’espace<input type="color" name="accent" defaultValue={prefs.accent}/></label>
+            <button type="submit" disabled={busy}>Appliquer</button>
+          </form>}
+        </div>}
+        <form action="/api/logout" method="POST"><button type="submit" className="ca-row" title="Déconnexion" aria-label="Déconnexion">
+          <LogOut {...ICON}/><span className="ca-caption">Déconnexion<small>{societe}</small></span>
+        </button></form>
+      </div>
+    </aside>
+    <div className="ca-space" data-expanded={expanded} aria-hidden="true"/>
+  </>;
 }

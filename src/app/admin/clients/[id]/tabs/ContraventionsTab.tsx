@@ -1,9 +1,12 @@
+import { DeliveryBadges } from "@/components/DeliveryBadges";
+import type { Delivery } from "@/lib/fine-delivery-status";
 import Link from "next/link";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { fmtMoney } from "@/lib/utils";
 
 export type ContraventionRow = {
   id: string;
+  delivery: Delivery;
   numDossier: string;
   dateInfraction: string | null;
   natureInfraction: string | null;
@@ -51,7 +54,7 @@ export function ContraventionsTab({ contraventions }: { contraventions: Contrave
             <tbody>
               {contraventions.map((c) => (
                 <tr key={c.id} className="table-row">
-                  <td className="p-3 font-medium text-slate-900">{c.numDossier}</td>
+                  <td className="p-3 font-medium text-slate-900">{c.numDossier}<div className="mt-1"><DeliveryBadges status={c.delivery} /></div></td>
                   <td className="p-3 text-slate-600">{c.natureInfraction ?? "—"}</td>
                   <td className="p-3 text-right font-medium text-slate-900">{c.montantAmende != null ? fmtMoney(c.montantAmende) : "—"}</td>
                   <td className="p-3 text-slate-600">{c.dateLimitePaiement ?? "—"}</td>

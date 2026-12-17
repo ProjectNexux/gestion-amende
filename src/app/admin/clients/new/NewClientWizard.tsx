@@ -331,14 +331,14 @@ function Stepper({ step }: { step: Step }) {
   ];
   const index = steps.findIndex((s) => s.key === step);
   return (
-    <ol className="flex items-center gap-3 text-xs">
+    <ol className="flex flex-col items-start gap-2 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
       {steps.map((s, i) => (
         <li key={s.key} className="flex items-center gap-2">
           <span className={"grid h-6 w-6 place-items-center rounded-full font-semibold " + (i <= index ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-500")}>
             {i + 1}
           </span>
           <span className={i <= index ? "font-medium text-slate-800" : "text-slate-400"}>{s.label}</span>
-          {i < steps.length - 1 && <span className="h-px w-6 bg-slate-200" />}
+          {i < steps.length - 1 && <span className="hidden h-px w-6 bg-slate-200 sm:block" />}
         </li>
       ))}
     </ol>

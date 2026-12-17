@@ -30,7 +30,7 @@ export default async function CourriersClientsPage() {
       />
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Société</th>
@@ -47,15 +47,15 @@ export default async function CourriersClientsPage() {
               const d = getClientEnvoiData(item.data);
               return (
                 <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3 font-medium">{item.societe}</td>
-                  <td className="p-3 max-w-xs truncate" title={d.titre ?? ""}>{d.titre ?? item.fileName}</td>
-                  <td className="p-3">{d.typeDocument ?? "—"}</td>
-                  <td className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
-                  <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
-                  <td className="p-3">
+                  <td data-label="Société" data-heading="" className="p-3 font-medium">{item.societe}</td>
+                  <td data-label="Titre / objet" className="p-3 max-w-xs truncate" title={d.titre ?? ""}>{d.titre ?? item.fileName}</td>
+                  <td data-label="Type" className="p-3">{d.typeDocument ?? "—"}</td>
+                  <td data-label="Référence" className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
+                  <td data-label="Reçu le" className="p-3">{fmtDateTime(item.receivedAt)}</td>
+                  <td data-label="Statut" className="p-3">
                     <StatutSelect id={item.id} defaultValue={d.statut ?? "Nouveau"} action={updateClientEnvoiStatutAction} />
                   </td>
-                  <td className="p-3 text-right">
+                  <td data-label="Actions" data-actions="" className="p-3 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {d.message && <span className="max-w-[160px] truncate text-xs text-slate-400" title={d.message}>{d.message}</span>}
                       <DocumentViewerTrigger

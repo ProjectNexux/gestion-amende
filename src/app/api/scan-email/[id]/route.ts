@@ -15,16 +15,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const scan = await prisma.emailScan.findUnique({
     where: { id },
-    select: { id: true, receivedAt: true, societe: true, fileName: true, fileMime: true, parsedData: true, contraventionId: true, courrierId: true },
+    select: { id: true, status:true, receivedAt: true, societe: true, fileName: true, fileMime: true, parsedData: true, contraventionId: true, courrierId: true },
   });
-  if (!scan) return NextResponse.json({ error: "Scan introuvable" }, { status: 404 });
+  if (!scan || (scan.status==='bundle_original' && !isAdmin)) return NextResponse.json({ error: "Scan introuvable" }, { status: 404 });
   const allowed = isAdmin
     ? await isSocieteVisible(scan.societe)
     : scan.contraventionId
       ? !!(await prisma.contravention.findFirst({ where: { id: scan.contraventionId, ...clientDocumentFilter(societe) }, select: { id: true } }))
       : scan.courrierId
         ? !!(await prisma.courrier.findFirst({ where: { id: scan.courrierId, ...clientDocumentFilter(societe) }, select: { id: true } }))
-        : scan.societe === societe;
+        : false;
   if (!allowed) return NextResponse.json({ error: "Scan introuvable" }, { status: 404 });
 
   // Read bytes only after access is checked; raw bytea avoids the Prisma Bytes adapter limit.
@@ -35,11 +35,21 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const courrier = scan.courrierId ? await prisma.courrier.findUnique({ where: { id: scan.courrierId }, select: { type: true, societe: true } }) : null;
   const safeName = scanFileName({ ...scan, societe: courrier?.societe ?? scan.societe }, courrier?.type, fine);
 
-  return new NextResponse(new Uint8Array(rows[0].fileData), {
+  const bytes=rows[0].fileData
+  let offset=0
+  const stream=new ReadableStream<Uint8Array>({
+    pull(controller){
+      if(offset>=bytes.length){controller.close();return}
+      const end=Math.min(bytes.length,offset+256*1024)
+      controller.enqueue(new Uint8Array(bytes.subarray(offset,end)))
+      offset=end
+    }
+  })
+  return new NextResponse(stream, {
     headers: {
       "Content-Type": scan.fileMime,
       "Content-Disposition": fineFileDisposition(safeName, download),
-      "Cache-Control": "private, max-age=60",
+      "Cache-Control": "private, no-store",
     },
   });
 }
@@ -51,8 +61,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
   const isAdmin = await isAdminSession();
 
-  const scan = await prisma.emailScan.findUnique({ where: { id }, select: { id: true, societe: true } });
-  if (!scan || !(await isSocieteVisible(scan.societe))) {
+  const scan = await prisma.emailScan.findUnique({ where: { id }, select: { id: true, status:true, societe: true } });
+  if (!scan || ['bundle_original','review_split'].includes(scan.status) || !(await isSocieteVisible(scan.societe))) {
     return NextResponse.json({ error: "Scan introuvable" }, { status: 404 });
   }
 

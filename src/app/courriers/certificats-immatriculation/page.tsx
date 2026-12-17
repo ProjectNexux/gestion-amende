@@ -42,7 +42,7 @@ export default async function CertificatsImmatriculationPage() {
       <AddCertificatPanel action={createCertificat} societeOptions={societeOptions} defaultSociete={societe} />
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Société</th>
@@ -55,18 +55,18 @@ export default async function CertificatsImmatriculationPage() {
           <tbody>
             {items.map((item) => (
               <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="p-3">{item.societe}</td>
-                <td className="p-3 font-mono text-xs">{getImmatriculation(item.data) || "—"}</td>
-                <td className="p-3">
+                <td data-label="Société" data-heading="" className="p-3">{item.societe}</td>
+                <td data-label="Immatriculation" className="p-3 font-mono text-xs">{getImmatriculation(item.data) || "—"}</td>
+                <td data-label="Pièce jointe" className="p-3">
                   <span className="inline-flex items-center gap-1.5 text-slate-600">
                     <Paperclip size={13} className="shrink-0 text-slate-400" />
                     <span className="max-w-[200px] truncate" title={item.fileName}>{item.fileName}</span>
                   </span>
                 </td>
-                <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
-                <td className="p-3">
+                <td data-label="Date d&apos;ajout" className="p-3">{fmtDateTime(item.receivedAt)}</td>
+                <td data-label="Actions" data-actions="" className="p-3">
                   <div className="flex items-center justify-end gap-1">
-                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

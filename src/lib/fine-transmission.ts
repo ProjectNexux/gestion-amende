@@ -23,6 +23,7 @@ export async function persistFineTransmission(
   targets: string[],
   scope: Prisma.ContraventionWhereInput,
   opts: { titre?: string; message?: string; onlyIfUnsent?: boolean },
+  queue?: (tx: Prisma.TransactionClient, fine: { numDossier: string; numAvis: string | null; dateLimitePaiement: string | null }) => Promise<void>,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -51,12 +52,13 @@ export async function persistFineTransmission(
           ],
           notifications: same ? previous?.notifications ?? [] : [],
         };
-        await tx.contravention.update({ where: { id }, data: {
+        const saved = await tx.contravention.update({ where: { id }, data: {
           societe: targets[0], numDossier, societesDestinataires: targets, visibleClient: true,
           transmissionClient: transmission as unknown as Prisma.InputJsonValue,
           ...(existing.vehicule && existing.vehicule.societe !== targets[0] ? { vehiculeId: null } : {}),
           ...(existing.conducteur && existing.conducteur.societe !== targets[0] ? { conducteurId: null } : {}),
-        } });
+        }, select: { numDossier: true, numAvis: true, dateLimitePaiement: true } });
+        if (queue) await queue(tx, saved);
         return { numDossier, transmission, renumbered: numDossier !== existing.numDossier, skipped: false as const };
       }, { timeout: 30000 });
     } catch (error) {

@@ -108,6 +108,8 @@ function sharedSpace() {
     { nom: 'Autre organisation', organizationId: 'other-org' },
   ];
   const scope = loadModule('src/lib/org-scope.ts', {
+    '@/lib/operational-scope': loadModule('src/lib/operational-scope.ts', {}),
+    react: require('react'),
     'next/headers': { cookies: async () => ({ get: () => null }) },
     '@/lib/auth': { isAdminSession: async () => true, getUserId: async () => currentUser, getSociete: async () => 'Maison' },
     '@/lib/prisma': { prisma: {
@@ -218,6 +220,7 @@ test('a reused email requires a distinct password to identify the correct accoun
 function loginWithAccounts(accounts, password) {
   const cookieValues = {};
   const actions = loadModule('src/lib/auth.ts', {
+    '@/lib/support/session': { startWorkspaceSession: async (id, individual) => {assert.ok(individual);cookieValues.boundId=id} },
     'next/headers': {
       cookies: async () => ({ set: (key, value) => { cookieValues[key] = value; } }),
       headers: async () => ({ get: () => null }),
@@ -245,7 +248,7 @@ test('email login selects the account by its password rather than the first matc
   for (const [password, expected] of [['first-password', 'first'], ['second-password', 'second']]) {
     const { run, cookieValues } = loginWithAccounts(accounts, password);
     await assert.rejects(run(), (error) => error.message === '/');
-    assert.equal(cookieValues.userId, expected);
+    assert.equal(cookieValues.userId, expected);assert.equal(cookieValues.boundId, expected);
   }
 });
 

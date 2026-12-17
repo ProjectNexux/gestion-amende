@@ -18,7 +18,7 @@ export default async function ConducteursPage() {
       <AddConducteurPanel action={createConducteur} />
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Société</th>
@@ -44,13 +44,13 @@ export default async function ConducteursPage() {
             )}
             {items.map((c) => (
               <tr key={c.id} className="table-row">
-                <td className="p-3 text-slate-700">{c.societe}</td>
-                <td className="p-3 font-mono text-xs text-slate-600">{c.code}</td>
-                <td className="p-3 font-medium text-slate-900">{c.civilite} {c.prenom} {c.nom}</td>
-                <td className="p-3 text-slate-600">{c.telephone ?? "—"}</td>
-                <td className="p-3 text-slate-600">{c.email ?? "—"}</td>
-                <td className="p-3 text-slate-600">{c.numPermis ?? "—"}</td>
-                <td className="p-3 text-right">
+                <td data-label="Société" className="p-3 text-slate-700">{c.societe}</td>
+                <td data-label="Code" className="p-3 font-mono text-xs text-slate-600">{c.code}</td>
+                <td data-label="Nom complet" data-heading="" className="p-3 font-medium text-slate-900">{c.civilite} {c.prenom} {c.nom}</td>
+                <td data-label="Téléphone" className="p-3 text-slate-600">{c.telephone ?? "—"}</td>
+                <td data-label="Email" className="p-3 text-slate-600">{c.email ?? "—"}</td>
+                <td data-label="N° Permis" className="p-3 text-slate-600">{c.numPermis ?? "—"}</td>
+                <td data-label="Actions" data-actions="" className="p-3 text-right">
                   <div className="flex items-center justify-end gap-3">
                     <Link href={`/conducteurs/${c.id}`} className="text-xs font-medium text-brand-700 hover:underline">Voir / Modifier</Link>
                     <form action={deleteConducteur.bind(null, c.id)}>

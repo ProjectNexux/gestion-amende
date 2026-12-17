@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   const conducteurNameById = new Map(conducteurs.map((c) => [c.id, `${c.prenom} ${c.nom}`]));
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Gestion Amendes SaaS";
+  wb.creator = "CoreAdmin";
   wb.created = new Date();
   const ws = wb.addWorksheet("Véhicules");
   ws.columns = [

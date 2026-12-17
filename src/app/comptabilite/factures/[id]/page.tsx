@@ -6,7 +6,7 @@ import { requireSociete, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteFilter } from "@/lib/org-scope";
 import { resendFacture, deleteFacture } from "../actions";
 import { buildFactureEmail, COMPTABILITE_FORWARD_RECIPIENTS } from "@/lib/comptabilite-forward";
-import { getFactureData, forwardStatutTone, origineLabel } from "@/lib/comptabilite";
+import { getFactureData, invoiceDisplay, invoiceReviewHref, forwardStatutTone, origineLabel } from "@/lib/comptabilite";
 import { fmtMoney, fmtDateTime } from "@/lib/utils";
 import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
@@ -31,9 +31,9 @@ export default async function FactureDetailPage({ params }: { params: Promise<{ 
   const item = await prisma.courrier.findFirst({ where: { id, type: "facture", ...(await getVisibleSocieteFilter()) } });
   if (!item) notFound();
 
-  const d = getFactureData(item.data);
+  const d = invoiceDisplay(item.data, isAdmin);
   const forward = d.forward;
-  const canSend = forward && forward.statut !== "En cours d'envoi";
+  const canSend = !getFactureData(item.data).invoiceReview && forward && forward.statut !== "En cours d'envoi";
   const alreadySent = forward?.statut === "Envoyé";
   const sendLabel = alreadySent || forward?.statut === "Erreur d'envoi" ? "Renvoyer" : "Transmettre à la comptabilité";
   const { subject, text } = buildFactureEmail(d, d.societeConcernee ?? item.societe);
@@ -57,14 +57,16 @@ export default async function FactureDetailPage({ params }: { params: Promise<{ 
               <Pencil size={14} /> Modifier
             </Link>
           )}
-          {isAdmin && (
+          {d.invoiceReview ? (
+            <Link href={invoiceReviewHref(d.invoiceReview)} className="btn-secondary">Vérifier dans la file À traiter</Link>
+          ) : isAdmin && (
             <TransmettreClientButton
               id={item.id}
               fileName={item.fileName}
               fileMime={item.fileMime}
               currentType={item.type}
               detectedSociete={item.societe}
-              transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
+              visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
             />
           )}
           <BackButton fallbackHref="/comptabilite/factures" label="Retour à la liste" className="btn-secondary" />
@@ -74,8 +76,9 @@ export default async function FactureDetailPage({ params }: { params: Promise<{ 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-[18px] border border-slate-200 bg-white p-5 shadow-card">
           <h2 className="text-sm font-semibold text-slate-800">Informations extraites</h2>
+          {d.invoiceReview && <p className="text-sm text-amber-900">Données provisoires. {d.invoiceReview.conflict ? "Destinataires contradictoires. Vérifiez le document original." : "Confirmez cette facture dans la file À traiter avant tout envoi."}</p>}
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div className="rounded-xl border border-slate-100 bg-slate-50 p-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Société concernée</dt><dd className="mt-1 text-slate-900">{d.societeConcernee ?? item.societe}</dd></div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50 p-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Société concernée</dt><dd className="mt-1 text-slate-900">{d.invoiceReview?.unassigned ? "À identifier" : d.societeConcernee ?? item.societe}</dd></div>
             <div className="rounded-xl border border-slate-100 bg-slate-50 p-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Émetteur / Fournisseur</dt><dd className="mt-1 text-slate-900">{d.emetteur ?? "Non détecté"}</dd></div>
             <div className="rounded-xl border border-slate-100 bg-slate-50 p-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">N° facture</dt><dd className="mt-1 text-slate-900">{d.reference ?? "Non détecté"}</dd></div>
             <div className="rounded-xl border border-slate-100 bg-slate-50 p-3"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Référence / Bon de commande</dt><dd className="mt-1 text-slate-900">{d.referenceCommande ?? "—"}</dd></div>

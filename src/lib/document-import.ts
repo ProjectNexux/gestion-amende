@@ -453,7 +453,7 @@ export async function commitDocumentAnalysis(
 
     case "facture":
     case "impot": {
-      const forward = buildInitialForward("Non transmis", "Import manuel confirmé par l'utilisateur");
+      const forward = buildInitialForward("Non transmis", opts.automatic ? "Classement automatique sans transmission" : "Import manuel confirmé par l'utilisateur");
       const data =
         opts.finalType === "facture"
           ? { emetteur: str(f.emetteur), dateDocument: str(f.dateDocument), montant: num(f.montant), reference: str(f.reference) }

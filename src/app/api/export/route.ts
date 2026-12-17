@@ -23,7 +23,7 @@ export async function GET() {
   ]);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Gestion Amendes SaaS";
+  wb.creator = "CoreAdmin";
   wb.created = new Date();
 
   // -------------------- Tableau de bord --------------------

@@ -43,7 +43,7 @@ export default async function DocumentsEnvoyesPage() {
         />
       ) : (
         <div className="table-shell">
-          <table className="w-full text-sm">
+          <table className="ca-records w-full text-sm">
             <thead className="table-head">
               <tr>
                 <th className="p-3 text-left">Titre / objet</th>
@@ -59,12 +59,12 @@ export default async function DocumentsEnvoyesPage() {
                 const d = getClientEnvoiData(item.data);
                 return (
                   <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                    <td className="p-3 max-w-xs truncate font-medium text-slate-800" title={d.titre ?? ""}>{d.titre ?? item.fileName}</td>
-                    <td className="p-3">{d.typeDocument ?? "—"}</td>
-                    <td className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
-                    <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
-                    <td className="p-3"><StatusBadge status={d.statut ?? "Nouveau"} /></td>
-                    <td className="p-3 text-right">
+                    <td data-label="Titre / objet" data-heading="" className="p-3 max-w-xs truncate font-medium text-slate-800" title={d.titre ?? ""}>{d.titre ?? item.fileName}</td>
+                    <td data-label="Type" className="p-3">{d.typeDocument ?? "—"}</td>
+                    <td data-label="Dossier associé" className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
+                    <td data-label="Envoyé le" className="p-3">{fmtDateTime(item.receivedAt)}</td>
+                    <td data-label="Statut" className="p-3"><StatusBadge status={d.statut ?? "Nouveau"} /></td>
+                    <td data-label="Actions" data-actions="" className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <DocumentViewerTrigger
                           fileUrl={`/api/client/courriers/${item.id}/document`}

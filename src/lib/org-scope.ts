@@ -6,6 +6,7 @@
 // ici). Remplace le pattern historique `isAdmin ? {} : { societe }` (qui laissait un admin voir
 // TOUTES les sociétés de la base, toutes organisations confondues) par un filtre toujours borné à
 // l'organisation du membre gestionnaire connecté.
+import { operationalScope, isIsolatedClient, type OperationalScope } from "@/lib/operational-scope";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
@@ -39,12 +40,11 @@ export async function getCurrentOrgRole(): Promise<OrgRole | null> {
  * - ni l'un ni l'autre -> { societe: "__aucune__" } (aucune ligne ne peut matcher, jamais un
  *   `{}` qui renverrait tout par erreur)
  */
-const visibleSocieteFilter = cache(async (): Promise<{ societe: string } | { societe: { in: string[] } }> => {
+const visibleSocieteFilter = cache(async (): Promise<{ societe: string } | OperationalScope> => {
   if (await isAdminSession()) {
     const organizationId = await getCurrentOrganizationId();
     if (!organizationId) return { societe: "__aucune__" };
-    const societes = await prisma.societe.findMany({ where: { organizationId }, select: { nom: true } });
-    return { societe: { in: societes.map((s) => s.nom) } };
+    return operationalScope(prisma, organizationId);
   }
   const societe = await getSociete();
   return { societe: societe ?? "__aucune__" };
@@ -60,8 +60,8 @@ export async function getVisibleSocieteNames(): Promise<string[] | "all-own-soci
   if (await isAdminSession()) {
     const organizationId = await getCurrentOrganizationId();
     if (!organizationId) return [];
-    const societes = await prisma.societe.findMany({ where: { organizationId }, select: { nom: true } });
-    return societes.map((s) => s.nom);
+    const scope = await visibleSocieteFilter();
+    return typeof scope.societe === "string" ? [] : scope.societe.in;
   }
   return "all-own-societe";
 }
@@ -72,8 +72,8 @@ export async function isSocieteVisible(societeNom: string): Promise<boolean> {
   if (await isAdminSession()) {
     const organizationId = await getCurrentOrganizationId();
     if (!organizationId) return false;
-    const societe = await prisma.societe.findUnique({ where: { nom: societeNom }, select: { organizationId: true } });
-    return !!societe && societe.organizationId === organizationId;
+    const societe = await prisma.societe.findUnique({ where: { nom: societeNom }, select: { id: true, organizationId: true } });
+    return !!societe && !isIsolatedClient(societe.id) && societe.organizationId === organizationId;
   }
   const societe = await getSociete();
   return societe === societeNom;

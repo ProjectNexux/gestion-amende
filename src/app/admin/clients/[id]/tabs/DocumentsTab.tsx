@@ -1,5 +1,7 @@
 "use client";
 
+import { DeliveryBadges } from "@/components/DeliveryBadges";
+import type { Delivery } from "@/lib/fine-delivery-status";
 import { useState } from "react";
 import { Search, Eye, Download } from "lucide-react";
 import { Badge, documentTypeTone } from "@/components/ui/Badge";
@@ -15,7 +17,7 @@ export type CourrierRow = {
   fileName: string;
   fileMime: string;
   receivedAt: string; // ISO
-  visibleClient: boolean;
+  delivery: Delivery;
 };
 
 export function DocumentsTab({ societeId, courriers }: { societeId: string; courriers: CourrierRow[] }) {
@@ -75,7 +77,7 @@ export function DocumentsTab({ societeId, courriers }: { societeId: string; cour
                   <td className="p-3 text-slate-700">{c.fileName}</td>
                   <td className="p-3 text-slate-500">{fmtDateTime(new Date(c.receivedAt))}</td>
                   <td className="p-3">
-                    <Badge tone={c.visibleClient ? "success" : "neutral"}>{c.visibleClient ? "Transmis" : "Non transmis"}</Badge>
+                    <DeliveryBadges status={c.delivery} />
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
@@ -96,9 +98,9 @@ export function DocumentsTab({ societeId, courriers }: { societeId: string; cour
                       >
                         <Download size={15} />
                       </a>
-                      <ActionForm action={toggleCourrierVisibleAction.bind(null, c.id, !c.visibleClient, societeId)}>
-                        <button type="submit" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                          {c.visibleClient ? "Retirer" : "Transmettre"}
+                      <ActionForm action={toggleCourrierVisibleAction.bind(null, c.id, !c.delivery.visible, societeId)}>
+                        <button disabled={!c.delivery.sent&&!c.delivery.visible} type="submit" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
+                          {c.delivery.visible ? "Masquer du portail" : c.delivery.sent?"Afficher sur le portail":"Transmission requise"}
                         </button>
                       </ActionForm>
                     </div>

@@ -68,7 +68,7 @@ export default function ScanDocumentClient() {
   const [result, setResult] = useState<{ redirectPath?: string; societe?: string } | null>(null);
   const [societes, setSocietes] = useState<string[]>([]);
   const [targetSociete, setTargetSociete] = useState<string>("");
-  const [sendToClient, setSendToClient] = useState(true);
+  
 
   function resetAll() {
     setStep("select");
@@ -86,7 +86,7 @@ export default function ScanDocumentClient() {
     setResult(null);
     setSocietes([]);
     setTargetSociete("");
-    setSendToClient(true);
+    
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -191,10 +191,7 @@ export default function ScanDocumentClient() {
           duplicate: null,
           duplicateAction: "ignorer",
           societe: targetSocieteValue,
-          // A confidently auto-detected client (different from the uploader's own société) means
-          // the document is genuinely theirs — publish it straight to their espace client. Falls
-          // back to hidden when nothing was detected (stays under the uploader's own société).
-          visibleClient: !!detectedSociete && detectedSociete !== defaultSociete,
+          visibleClient: false,
         });
         setResult(saved);
         setStep("result");
@@ -215,7 +212,7 @@ export default function ScanDocumentClient() {
     setLoading(true);
     setError(null);
     try {
-      const saved = await submitConfirm({ scanId, finalType, fields, duplicate, duplicateAction, societe: targetSociete, visibleClient: sendToClient });
+      const saved = await submitConfirm({ scanId, finalType, fields, duplicate, duplicateAction, societe: targetSociete, visibleClient: false });
       setResult(saved);
       setStep("result");
     } catch (err) {
@@ -363,8 +360,7 @@ export default function ScanDocumentClient() {
                 </select>
               </label>
               <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={sendToClient} onChange={(e) => setSendToClient(e.target.checked)} />
-                Envoyer directement dans l&apos;espace client de cette société
+                Le document restera masqué jusqu’à sa transmission au client.
               </label>
             </div>
           )}

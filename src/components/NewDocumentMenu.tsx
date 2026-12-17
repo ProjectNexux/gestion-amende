@@ -81,7 +81,7 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
   // under the admin's own société.
   const [societes, setSocietes] = useState<string[]>([]);
   const [targetSociete, setTargetSociete] = useState<string>("");
-  const [sendToClient, setSendToClient] = useState(true);
+  
 
   function resetAll() {
     setStep("select");
@@ -101,7 +101,7 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
     setResult(null);
     setSocietes([]);
     setTargetSociete("");
-    setSendToClient(true);
+    
   }
 
   function closeModal() {
@@ -247,10 +247,7 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
           duplicate: null,
           duplicateAction: "ignorer",
           societe: targetSocieteValue,
-          // A confidently auto-detected client (different from the uploader's own société) means
-          // the document is genuinely theirs — publish it straight to their espace client. Falls
-          // back to hidden when nothing was detected (stays under the uploader's own société).
-          visibleClient: !!detectedSociete && detectedSociete !== defaultSociete,
+          visibleClient: false,
         });
         setResult(saved);
         setStep("result");
@@ -272,7 +269,7 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
     setLoading(true);
     setError(null);
     try {
-      const saved = await submitConfirm({ scanId, finalType, fields, duplicate, duplicateAction, societe: targetSociete, visibleClient: sendToClient });
+      const saved = await submitConfirm({ scanId, finalType, fields, duplicate, duplicateAction, societe: targetSociete, visibleClient: false });
       setResult(saved);
       setStep("result");
       router.refresh();
@@ -343,10 +340,10 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
           <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
         )}
 
-        {step === "batch" && <div className="space-y-3"><p className="text-sm text-slate-500">Chaque original est enregistré séparément. AdminOptimove classe ensuite les documents automatiquement dans leurs modules. Aucun envoi aux clients n’est effectué par cet import.</p><ScanUploadQueue initialFiles={batchFiles} documents onQueueChange={setBatchState} onImported={() => router.refresh()} /><a href="/admin/scans?filter=all" className="btn-secondary" onClick={event => { if (batchState.pending) { event.preventDefault(); requestClose(); } }}>Retrouver les documents importés</a></div>}
+        {step === "batch" && <div className="space-y-3"><p className="text-sm text-slate-500">Chaque original est enregistré séparément. CoreAdmin classe ensuite les documents automatiquement dans leurs modules. Aucun envoi aux clients n’est effectué par cet import.</p><ScanUploadQueue initialFiles={batchFiles} documents onQueueChange={setBatchState} onImported={() => router.refresh()} /><a href="/admin/scans?filter=all" className="btn-secondary" onClick={event => { if (batchState.pending) { event.preventDefault(); requestClose(); } }}>Retrouver les documents importés</a></div>}
         {step === "select" && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500">Importez un ou plusieurs documents. AdminOptimove les analysera et les enregistrera automatiquement dans les bonnes sections.</p>
+            <p className="text-sm text-slate-500">Importez un ou plusieurs documents. CoreAdmin les analysera et les enregistrera automatiquement dans les bonnes sections.</p>
 
             {!file ? (
               <div
@@ -483,8 +480,7 @@ export function NewDocumentMenu({ className, compact = false }: { className?: st
                   </select>
                 </label>
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input type="checkbox" checked={sendToClient} onChange={(e) => setSendToClient(e.target.checked)} />
-                  Envoyer directement dans l&apos;espace client de cette société
+                  Le document restera masqué jusqu’à sa transmission au client.
                 </label>
               </div>
             )}

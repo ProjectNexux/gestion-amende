@@ -59,6 +59,7 @@ export const COURRIER_LIST_SELECT = {
   expiresAt: true,
   sinistreId: true,
   visibleClient: true,
+  societesDestinataires: true,
   source: true,
   receivedAt: true,
   createdAt: true,

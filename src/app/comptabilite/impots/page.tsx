@@ -40,7 +40,7 @@ export default async function ImpotsPage() {
       </div>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Date</th>
@@ -59,20 +59,20 @@ export default async function ImpotsPage() {
               const d = getImpotData(item.data);
               return (
                 <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
-                  <td className="p-3">{item.societe}</td>
-                  <td className="p-3">
+                  <td data-label="Date" className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
+                  <td data-label="Société" data-heading="" className="p-3">{item.societe}</td>
+                  <td data-label="Type" className="p-3">
                     <Link href={`/comptabilite/impots/${item.id}`} className="font-medium text-slate-800 hover:underline">
                       {d.typeDocument ?? "Non détecté"}
                     </Link>
                   </td>
-                  <td className="p-3">{d.organisme ?? "—"}</td>
-                  <td className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : "—"}</td>
-                  <td className="p-3">{d.echeance ?? "—"}</td>
-                  <td className="p-3"><Badge tone={d.origine === "manuel" ? "info" : "neutral"}>{origineLabel(d.origine)}</Badge></td>
-                  <td className="p-3"><Badge tone={forwardStatutTone(d.forward?.statut)}>{d.forward?.statut ?? "Non transmis"}</Badge></td>
-                  <td className="p-3 text-right">
-                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
+                  <td data-label="Organisme" className="p-3">{d.organisme ?? "—"}</td>
+                  <td data-label="Montant" className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : "—"}</td>
+                  <td data-label="Échéance" className="p-3">{d.echeance ?? "—"}</td>
+                  <td data-label="Origine" className="p-3"><Badge tone={d.origine === "manuel" ? "info" : "neutral"}>{origineLabel(d.origine)}</Badge></td>
+                  <td data-label="Transmission" className="p-3"><Badge tone={forwardStatutTone(d.forward?.statut)}>{d.forward?.statut ?? "Non transmis"}</Badge></td>
+                  <td data-label="Actions" data-actions="" className="p-3 text-right">
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

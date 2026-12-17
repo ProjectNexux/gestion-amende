@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliveryBadges } from "@/components/DeliveryBadges";
 import { scanNeedsReview } from "@/lib/scan-list";
 import { courrierTreatmentLabel } from "@/lib/courrier-treatment";
 
@@ -8,7 +9,7 @@ import Link from "next/link";
 import { getEmailScanRecordHref } from "@/lib/scan-record-href";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ChevronDown, Clock, Eye, Mail, Loader2, X, Check, FileText, MoreHorizontal, RefreshCw } from "lucide-react";
-import { ScanUploadQueue } from "@/components/ScanUploadQueue";
+
 import { DocumentViewerModal } from "@/components/DocumentViewerModal";
 import { HelpHint } from "@/components/ui/HelpHint";
 import { getStatusHint } from "@/lib/help-content";
@@ -180,7 +181,8 @@ export function ScansWorkspace({ initialScans }: { initialScans: Scan[] }) {
         </div>
 
         {autoFiling && <p role="status" className="flex items-center gap-2 text-sm text-brand-700"><Loader2 size={16} className="animate-spin" /> Classement automatique en cours. Les dossiers apparaissent progressivement dans leurs modules.</p>}
-      <ScanUploadQueue onImported={fetchScans} />
+      <div className="mb-4 flex flex-wrap gap-3"><Link className="btn-primary" href="/admin/scans/lot">Importer des documents</Link><Link className="btn-secondary" href="/courriers/a-transmettre">Validation collective</Link></div>
+
 
         {/* Filters */}
         <div className="flex gap-4 mb-6 flex-wrap">
@@ -247,6 +249,8 @@ export function ScansWorkspace({ initialScans }: { initialScans: Scan[] }) {
                         </td>
                         <td className="px-6 py-4 text-sm">
                           <div className="font-medium text-slate-900 [overflow-wrap:anywhere]" title={`Nom d’origine : ${scan.fileName}`}>{scan.displayFileName ?? scan.fileName}</div>
+                          {scan.messageId.startsWith("lot-")&&scan.subject?.match(/^Original [a-z0-9]+ · pages [0-9]+ à [0-9]+$/i)&&<a className="text-xs text-brand-700 underline" href={"/api/scan-email/"+scan.subject.split(" ")[1]+"?download=1"}>PDF original · {scan.subject.split(" · ")[1]}</a>}
+                          {scan.messageId.startsWith("lot-")&&<Link className="block text-xs text-brand-700 underline" href={"/courriers/a-transmettre?lot="+scan.messageId.slice(4,40)}>Vérifier le lot</Link>}
                           {(scan.courrierType || scan.contraventionId) && (
                             <div className="mt-1 text-xs text-brand-700">{scan.contraventionId ? "Contravention" : ({ document: "Courrier à vérifier", facture: "Facture", impot: "Document fiscal", mise_en_demeure: "Mise en demeure / URSSAF", certificat_immatriculation: "Certificat d’immatriculation", retard_paiement: "Retard de paiement", carte_identite: "Carte d’identité", permis_conduire: "Permis de conduire", sinistre: "Sinistre", pub: "Publicité" } as Record<string, string>)[scan.courrierType!] ?? "Courrier"}</div>
                           )}
@@ -280,6 +284,7 @@ export function ScansWorkspace({ initialScans }: { initialScans: Scan[] }) {
                             )}
                             {cfg.label}
                           </span>
+                          {scan.delivery && <DeliveryBadges status={scan.delivery} />}
                           {scan.treatment && <p className={`mt-1 text-xs font-medium ${scan.treatment === "traite" ? "text-emerald-700" : "text-slate-600"}`}>{courrierTreatmentLabel(scan.treatment)}</p>}
                         </td>
                         <td className="px-6 py-4 text-sm space-x-2">
@@ -397,7 +402,7 @@ export function ScansWorkspace({ initialScans }: { initialScans: Scan[] }) {
                 <div className="flex items-center">
                   <input
                     type="checkbox"
-                    checked={classifyForm.visibleClient}
+                    disabled checked={false}
                     onChange={(e) =>
                       setClassifyForm({ ...classifyForm, visibleClient: e.target.checked })
                     }
@@ -405,7 +410,7 @@ export function ScansWorkspace({ initialScans }: { initialScans: Scan[] }) {
                     id="visible-client"
                   />
                   <label htmlFor="visible-client" className="ml-2 text-sm font-medium text-slate-700">
-                    Rendre visible dans le portail client
+                    Portail masqué jusqu’à la transmission
                   </label>
                 </div>
 

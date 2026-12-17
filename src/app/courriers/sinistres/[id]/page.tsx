@@ -162,7 +162,7 @@ export default async function SinistreDetailPage({ params }: { params: Promise<{
                     fileMime={doc.fileMime}
                     currentType={doc.type}
                     detectedSociete={doc.societe}
-                    transmission={(doc.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
+                    visibleClient={doc.visibleClient} societesDestinataires={doc.societesDestinataires} transmission={(doc.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
                     compact
                   />
                 )}

@@ -1,5 +1,6 @@
 "use server";
 
+import { startWorkspaceSession, endWorkspaceSession, originalAdmin, workspaceIdentity } from "@/lib/support/session";
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
@@ -160,6 +161,7 @@ async function performLogin(fd: FormData) {
     }
     await prisma.societeAudit.create({ data: { societeId: user!.societeId, action: "connexion", acteur: `${user!.prenom} ${user!.nom}` } }).catch(() => {});
 
+    await startWorkspaceSession(user!.id, true);
     const cookieOpts = { httpOnly: true, sameSite: "lax" as const, path: "/", maxAge: 60 * 60 * 24 * 30 };
     jar.set("societe", user!.societe.nom, cookieOpts);
     jar.set("role", user!.role === "admin" ? "admin" : "client", cookieOpts);
@@ -188,6 +190,7 @@ async function performLogin(fd: FormData) {
       });
     }
     await recordLoginMetadata(() => prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }));
+    await startWorkspaceSession(user.id, false);
     jar.set("societe", homeSociete!.nom, {
       httpOnly: true,
       sameSite: "lax",
@@ -233,6 +236,7 @@ async function performLogin(fd: FormData) {
   }
   await prisma.societeAudit.create({ data: { societeId: societe.id, action: "connexion", acteur: societe.nom } }).catch(() => {});
 
+  await startWorkspaceSession(user.id, false);
   jar.set("societe", societe.nom, {
     httpOnly: true,
     sameSite: "lax",
@@ -255,6 +259,7 @@ async function performLogin(fd: FormData) {
 }
 
 export async function logoutAction() {
+  await endWorkspaceSession();
   const jar = await cookies();
   jar.delete("societe");
   jar.delete("role");
@@ -270,8 +275,10 @@ export async function logoutAction() {
  * it; never touches the target société's own `codeAcces`/setup token.
  */
 export async function impersonateClientAction(societeId: string) {
-  if (!(await isAdminSession())) redirect("/login");
-  const societe = await prisma.societe.findUnique({ where: { id: societeId } });
+  const actor = await workspaceIdentity();
+  if (!actor || !(await isAdminSession())) redirect("/login");
+  if (!actor.org) redirect("/admin/clients");
+  const societe = await prisma.societe.findFirst({ where: { id: societeId, organizationId: actor.org, isOrganizationHome: false } });
   if (!societe) redirect("/admin/clients");
 
   const jar = await cookies();
@@ -294,7 +301,8 @@ export async function stopImpersonationAction() {
   if (!adminSociete) {
     redirect("/login");
   }
-  const user = await ensureUserForSociete(adminSociete, "admin");
+  const user = await originalAdmin(adminSociete);
+  if (!user) redirect("/login");
   jar.set("societe", adminSociete, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
   jar.set("role", "admin", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
   jar.set("userId", user.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });

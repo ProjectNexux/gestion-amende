@@ -1,3 +1,4 @@
+import {NavControls} from "@/components/Workspace";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getSociete, stopImpersonationAction } from "@/lib/auth";
@@ -8,23 +9,13 @@ import { CLIENT_NAV_SECTIONS } from "./nav-config";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Espace client (2026-08-24, refonte premium 2026-08-25, sidebar hover 2026-08-25) — deliberately
- * separate chrome from the admin app. Root layout.tsx already skips its own Sidebar/Topbar for
- * CLIENT sessions, so this is the entire nav a société customer ever sees. `ClientSidebar` shares
- * the exact same hover-expand/collapse behavior as the admin `Sidebar.tsx` (via
- * `useSidebarHover()`), fixed/overlaid so it never shifts this layout's content. NOTE: the design
- * reference shared for the visual pass used violet/indigo accents — kept to brand blue only
- * instead, per this repo's standing "no purple/violet" convention (see
- * /memories/repo/project-notes.md).
- */
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
   const societe = await getSociete();
   if (!societe) redirect("/login");
   const impersonating = (await cookies()).get("impersonatingFrom")?.value ?? null;
 
   return (
-    <div className="flex min-h-screen bg-[radial-gradient(circle_at_top,_rgba(13,148,136,0.05),_transparent_42%),_#F5F5F2]">
+    <div className="ca-client flex min-h-screen bg-[radial-gradient(circle_at_top,_rgba(13,148,136,0.05),_transparent_42%),_#F5F5F2]">
       <ClientSidebar societe={societe} sections={CLIENT_NAV_SECTIONS} />
 
       <div className="min-w-0 flex-1">
@@ -38,7 +29,8 @@ export default async function ClientLayout({ children }: { children: React.React
             </form>
           </div>
         )}
-        <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-teal-100 bg-white/90 px-4 py-4 backdrop-blur-sm sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-teal-100 bg-white/90 px-4 py-4 backdrop-blur-sm sm:px-6 lg:px-8">
+          <NavControls/>
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-teal-600">Portail société</p>
             <h1 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{societe}</h1>

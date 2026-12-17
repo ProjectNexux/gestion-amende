@@ -80,7 +80,7 @@ export default async function RetardPaiementDetailPage({ params }: { params: Pro
               fileMime={item.fileMime}
               currentType={item.type}
               detectedSociete={item.societe}
-              transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
+              visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
             />
           )}
           <BackButton fallbackHref="/courriers/retards-paiement" label="Retour à la liste" className="btn-secondary" />
@@ -207,7 +207,7 @@ export default async function RetardPaiementDetailPage({ params }: { params: Pro
       <div className="space-y-3 card p-5">
         <h2 className="text-sm font-semibold text-slate-700">Historique des paiements</h2>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="ca-records w-full text-sm">
             <thead className="table-head">
               <tr>
                 <th className="p-2.5 text-left">Date</th>
@@ -221,12 +221,12 @@ export default async function RetardPaiementDetailPage({ params }: { params: Pro
             <tbody className="divide-y divide-slate-100">
               {paiements.map((p) => (
                 <tr key={p.id}>
-                  <td className="p-2.5">{fmtDateTime(p.createdAt)}</td>
-                  <td className="p-2.5 text-right">{fmtMoneyCents(p.montant)}</td>
-                  <td className="p-2.5">{modeLabel(p.mode)}</td>
-                  <td className="p-2.5 font-mono text-xs">{p.providerRef ?? "—"}</td>
-                  <td className="p-2.5"><Badge tone={paiementStatutTone(p.statut)}>{paiementStatutLabel(p.statut)}</Badge></td>
-                  <td className="p-2.5 text-right">
+                  <td data-label="Date" data-heading="" className="p-2.5">{fmtDateTime(p.createdAt)}</td>
+                  <td data-label="Montant" className="p-2.5 text-right">{fmtMoneyCents(p.montant)}</td>
+                  <td data-label="Mode" className="p-2.5">{modeLabel(p.mode)}</td>
+                  <td data-label="Référence" className="p-2.5 font-mono text-xs">{p.providerRef ?? "—"}</td>
+                  <td data-label="Statut" className="p-2.5"><Badge tone={paiementStatutTone(p.statut)}>{paiementStatutLabel(p.statut)}</Badge></td>
+                  <td data-label="Actions" data-actions="" className="p-2.5 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {p.statut === "reussi" && (
                         <details className="relative inline-block text-left">

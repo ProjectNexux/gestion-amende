@@ -313,9 +313,17 @@ export async function deleteUserAction(userId: string) {
  * `toggleVisibleClientAction` sur les contraventions, mais pour les courriers, exposé depuis
  * l'onglet "Documents" de la fiche société. */
 export async function toggleCourrierVisibleAction(courrierId: string, next: boolean, societeId: string) {
-  await requireSocieteAccess(societeId);
-  await prisma.courrier.update({ where: { id: courrierId }, data: { visibleClient: next } });
-  await audit(societeId, next ? "document_transmis" : "document_retire", `Document ${next ? "transmis au" : "retiré du"} portail client`);
+  const owner = await requireSocieteAccess(societeId);
+  const doc=await prisma.courrier.findFirst({where:{id:courrierId,societe:owner.nom},select:{updatedAt:true,societesDestinataires:true,data:true}})
+  if(!doc||next&&!(await import("@/lib/fine-delivery-status")).deliveryStatus(doc).sent)notFound()
+  const updated = await prisma.courrier.updateMany({
+    where: { id: courrierId, societe: owner.nom,updatedAt:doc.updatedAt }, data: { visibleClient: next },
+  });
+  if (!updated.count) notFound();
+  await audit(societeId, next ? "document_affiche" : "document_retire", next ? "Document affiché sur le portail client" : "Document masqué sur le portail client");
+  revalidatePath("/");
+  revalidatePath("/courriers");
+  revalidatePath("/admin/scans");
   revalidatePath(`${LIST_PATH}/${societeId}`);
   revalidatePath("/client");
   revalidatePath("/client/courriers");

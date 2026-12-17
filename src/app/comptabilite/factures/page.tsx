@@ -8,7 +8,7 @@ import { getVisibleSocieteFilter } from "@/lib/org-scope";
 import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { getFactureData, forwardStatutTone, origineLabel } from "@/lib/comptabilite";
+import { invoiceDisplay, invoiceReviewHref, forwardStatutTone, origineLabel } from "@/lib/comptabilite";
 import { COURRIER_LIST_SELECT } from "@/lib/courriers";
 import { fmtMoney, fmtDateTime } from "@/lib/utils";
 
@@ -29,7 +29,7 @@ export default async function FacturesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Factures</h1>
-          <p className="text-sm text-slate-500">{items.length} facture(s) — reçues automatiquement ou ajoutées manuellement.</p>
+          <p className="text-sm text-slate-500">{items.length} facture{items.length === 1 ? "" : "s"} · Les données des factures en attente de contrôle restent provisoires.</p>
         </div>
         <Link
           href="/comptabilite/factures/new"
@@ -40,7 +40,7 @@ export default async function FacturesPage() {
       </div>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Date</th>
@@ -56,23 +56,29 @@ export default async function FacturesPage() {
           </thead>
           <tbody>
             {items.map((item) => {
-              const d = getFactureData(item.data);
+              const d = invoiceDisplay(item.data, isAdmin);
+              const review = d.invoiceReview;
               return (
                 <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
-                  <td className="p-3">{item.societe}</td>
-                  <td className="p-3">
+                  <td data-label="Date" className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
+                  <td data-label="Société" data-heading="" className="p-3">{review?.unassigned ? "À identifier" : item.societe}</td>
+                  <td data-label="Fournisseur" className="p-3">
                     <Link href={`/comptabilite/factures/${item.id}`} className="font-medium text-slate-800 hover:underline">
                       {d.emetteur ?? "Non détecté"}
                     </Link>
                   </td>
-                  <td className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
-                  <td className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : "—"}</td>
-                  <td className="p-3">{d.echeance ?? "—"}</td>
-                  <td className="p-3"><Badge tone={d.origine === "manuel" ? "info" : "neutral"}>{origineLabel(d.origine)}</Badge></td>
-                  <td className="p-3"><Badge tone={forwardStatutTone(d.forward?.statut)}>{d.forward?.statut ?? "Non transmis"}</Badge></td>
-                  <td className="p-3 text-right">
-                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
+                  <td data-label="N° facture" className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
+                  <td data-label="Montant" className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : "—"}</td>
+                  <td data-label="Échéance" className="p-3">{d.echeance ?? "—"}</td>
+                  <td data-label="Origine" className="p-3"><Badge tone={d.origine === "manuel" ? "info" : "neutral"}>{origineLabel(d.origine)}</Badge></td>
+                  <td data-label="Transmission" className="p-3"><Badge tone={forwardStatutTone(d.forward?.statut)}>{d.forward?.statut ?? "Non transmis"}</Badge></td>
+                  <td data-label="Actions" data-actions="" className="p-3 text-right">
+                    <div className="flex items-center justify-end gap-2">
+                    {review ? (
+                      <Link href={invoiceReviewHref(review)} title="Ouvrir le contrôle dans la file À traiter" className="whitespace-nowrap hover:underline">
+                        <Badge tone={review.conflict ? "danger" : "warning"}>{review.conflict ? "Bloquée" : "À vérifier"}</Badge>
+                      </Link>
+                    ) : isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}
@@ -83,6 +89,7 @@ export default async function FacturesPage() {
                     >
                       <Eye size={15} />
                     </DocumentViewerTrigger>
+                    </div>
                   </td>
                 </tr>
               );

@@ -1,3 +1,4 @@
+import { deliveryStatus } from "@/lib/fine-delivery-status";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Building2, Send, Power, LayoutGrid, Mail, FileWarning, Users, Clock, LogIn } from "lucide-react";
@@ -174,7 +175,7 @@ export default async function ClientDetailPage({
             fileName: c.fileName,
             fileMime: c.fileMime,
             receivedAt: c.receivedAt.toISOString(),
-            visibleClient: c.visibleClient,
+            delivery: deliveryStatus(c),
           }))}
         />
       )}
@@ -190,6 +191,7 @@ export default async function ClientDetailPage({
             dateLimitePaiement: c.dateLimitePaiement,
             statutDenonciation: c.statutDenonciation,
             statutPaiement: c.statutPaiement,
+            delivery: deliveryStatus(c),
             conducteurNom: c.conducteur ? `${c.conducteur.prenom} ${c.conducteur.nom}` : null,
             vehiculeImmat: c.vehicule?.immatriculation ?? null,
           }))}

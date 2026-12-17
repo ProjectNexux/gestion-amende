@@ -25,6 +25,28 @@ export async function serverOcr(fileData: Buffer, mime: string): Promise<string>
   return ocrImageBuffer(fileData);
 }
 
+export async function openRasterPdf(pdfData: Buffer) {
+  const { createCanvas } = await import("canvas");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // PDF.js defaults to a different canvas implementation internally. Mixing
+  // implementations breaks embedded images ("Image or Canvas expected").
+  class CanvasFactory {
+    create(width: number, height: number) {
+      const canvas = createCanvas(width, height);
+      return { canvas, context: canvas.getContext("2d") };
+    }
+    reset(target: ReturnType<CanvasFactory["create"]>, width: number, height: number) {
+      target.canvas.width = width;
+      target.canvas.height = height;
+    }
+    destroy(target: ReturnType<CanvasFactory["create"]>) {
+      target.canvas.width = 0;
+      target.canvas.height = 0;
+    }
+  }
+  return pdfjs.getDocument({ data: new Uint8Array(pdfData), CanvasFactory, isEvalSupported: false }).promise;
+}
+
 async function ocrPdf(pdfData: Buffer): Promise<string> {
   // Step 1: try native text extraction
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -49,7 +71,7 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
     .filter((page) => page.meaningful < 80).map((page) => page.index + 1);
   if (!pagesNeedingOcr.length) {
     await doc.destroy();
-    return pageTexts.join("\n\n");
+    return pageTexts.map((t,i)=>pageTexts.length===1?t:"--- PAGE "+(i+1)+" ---\n"+t).join("\n\n");
   }
   const pagesToScan = doc.numPages;
   log(`PDF : lecture OCR de ${pagesNeedingOcr.length} page(s) image sur ${doc.numPages}`);
@@ -75,25 +97,7 @@ async function ocrPdf(pdfData: Buffer): Promise<string> {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         // Serverless hosts do not ship Poppler. Render with the bundled canvas library.
         const { createCanvas } = await import("canvas");
-        if (!fallbackDoc) {
-          // PDF.js defaults to a different canvas implementation internally. Mixing
-          // implementations breaks embedded images ("Image or Canvas expected").
-          class CanvasFactory {
-            create(width: number, height: number) {
-              const canvas = createCanvas(width, height);
-              return { canvas, context: canvas.getContext("2d") };
-            }
-            reset(target: ReturnType<CanvasFactory["create"]>, width: number, height: number) {
-              target.canvas.width = width;
-              target.canvas.height = height;
-            }
-            destroy(target: ReturnType<CanvasFactory["create"]>) {
-              target.canvas.width = 0;
-              target.canvas.height = 0;
-            }
-          }
-          fallbackDoc = await pdfjs.getDocument({ data: new Uint8Array(pdfData), CanvasFactory }).promise;
-        }
+        fallbackDoc ??= await openRasterPdf(pdfData);
         const page = await fallbackDoc.getPage(i);
         const baseViewport = page.getViewport({ scale: 1 });
         const scale = Math.min(300 / 72, 5000 / Math.max(baseViewport.width, baseViewport.height));

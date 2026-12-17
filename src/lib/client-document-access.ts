@@ -1,10 +1,9 @@
-/** Explicit recipients grant portal access. Empty lists preserve historical single-company shares. */
+/** A visibility flag alone never grants access to an incoming document. */
 export function clientDocumentFilter(societe: string) {
   return {
     visibleClient: true,
     OR: [
       { societesDestinataires: { has: societe } },
-      { societesDestinataires: { isEmpty: true }, societe },
     ],
   };
 }

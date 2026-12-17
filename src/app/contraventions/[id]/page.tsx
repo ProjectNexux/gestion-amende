@@ -1,3 +1,4 @@
+import {deliveryStatus} from "@/lib/fine-delivery-status";
 import { fineFileName } from "@/lib/fine-file-name";
 import { FineFileNameForm } from "./FineFileNameForm";
 import { AnalyzeFineButton } from "./AnalyzeFineButton";
@@ -103,7 +104,7 @@ export default async function EditContraventionPage({ params, searchParams }: { 
               fileName={displayFileName ?? undefined}
               fileMime={scan?.fileMime}
               detectedSociete={item.societe}
-              transmission={item.transmissionClient as TransmissionClientInfo | null}
+              visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={item.transmissionClient as TransmissionClientInfo | null}
             />
           )}
         </div>
@@ -174,7 +175,7 @@ export default async function EditContraventionPage({ params, searchParams }: { 
         {/* Actions sidebar */}
         <div className="min-w-0 space-y-4">
           {scan && <InlineDocument fileUrl={`/api/scan-email/${scan.id}`} fileName={displayFileName!} fileMime={scan.fileMime} />}
-          <DetailActions
+          <DetailActions transmitted={deliveryStatus(item).sent}
             id={id}
             currentDenonciation={item.statutDenonciation}
             currentPaiement={item.statutPaiement}

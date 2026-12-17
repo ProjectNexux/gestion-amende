@@ -1,3 +1,4 @@
+import { deadlineDays } from "@/lib/dashboard-metrics";
 import Link from "next/link";
 import { Inbox, type LucideIcon } from "lucide-react";
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -26,8 +27,8 @@ export type DeadlineItem = {
 };
 
 /** Days-remaining label + urgency tone, derived straight from the real date — never invented. */
-function urgency(date: Date): { text: string; tone: DeadlineTone } {
-  const diffDays = Math.round((date.setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+function urgency(date: Date, today: number): { text: string; tone: DeadlineTone } {
+  const diffDays = deadlineDays(date, today);
   if (diffDays < 0) return { text: `En retard de ${Math.abs(diffDays)} j`, tone: "danger" };
   if (diffDays === 0) return { text: "Aujourd'hui", tone: "danger" };
   if (diffDays <= 3) return { text: `Dans ${diffDays} jour${diffDays > 1 ? "s" : ""}`, tone: "danger" };
@@ -36,14 +37,14 @@ function urgency(date: Date): { text: string; tone: DeadlineTone } {
 }
 
 /** Chronological list mixing deadlines from any module (contraventions, mises en demeure, retards de paiement...). */
-export function DeadlineList({ items }: { items: DeadlineItem[] }) {
+export function DeadlineList({ items, today }: { items: DeadlineItem[]; today: number }) {
   if (items.length === 0) {
     return <EmptyState icon={Inbox} title="Aucune échéance à venir" description="Les prochaines échéances de tous les modules apparaîtront ici." />;
   }
   return (
     <div className="divide-y divide-slate-100">
       {items.map((item, i) => {
-        const { text, tone } = urgency(new Date(item.date));
+        const { text, tone } = urgency(item.date, today);
         return (
           <Link key={i} href={item.href} className="flex items-center gap-3 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-slate-50">
             <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", iconToneClasses[tone])}>
@@ -55,7 +56,7 @@ export function DeadlineList({ items }: { items: DeadlineItem[] }) {
             </span>
             <span className="shrink-0 text-right">
               <span className="block text-[11.5px] text-slate-400">
-                {item.date.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })}
+                {item.date.toLocaleDateString("fr-FR", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" })}
               </span>
               <span className={cn("block text-[11.5px] font-semibold", textToneClasses[tone])}>{text}</span>
             </span>

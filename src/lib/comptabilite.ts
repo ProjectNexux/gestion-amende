@@ -56,6 +56,16 @@ export function origineLabel(origine: "auto" | "manuel" | string | undefined): s
 // of the SAME type as the automatic fields (not a separate FactureManuelle/FactureAutomatique
 // shape) so both entry methods share one data structure and appear in the same lists.
 export type FactureCourrierData = ParsedFacture & {
+  // For display in the admin queue only. These values have not been confirmed.
+  invoiceReview?: {
+    reference?: string;
+    montant?: number;
+    echeance?: string;
+    emetteur?: string;
+    conflict: boolean;
+    unassigned: boolean;
+    lot?: string;
+  };
   societeConcernee: string;
   statutClassification: "Nouveau" | "À vérifier";
   origine: "auto" | "manuel";
@@ -80,6 +90,23 @@ export type ImpotCourrierData = ParsedImpot & {
 
 export function getFactureData(data: unknown): Partial<FactureCourrierData> {
   return data && typeof data === "object" ? (data as Partial<FactureCourrierData>) : {};
+}
+
+export function invoiceReviewHref(review: NonNullable<FactureCourrierData["invoiceReview"]>) {
+  return review.lot ? "/admin/traitement/tous?lot=" + encodeURIComponent(review.lot) : "/admin/scans";
+}
+
+/** Only admin screens may show proposed values. Exports and mail use the saved data. */
+export function invoiceDisplay(data: unknown, admin: boolean) {
+  const saved = getFactureData(data);
+  const draft = admin ? saved.invoiceReview : undefined;
+  return {
+    ...saved, invoiceReview: draft,
+    reference: saved.reference ?? draft?.reference,
+    montant: saved.montant ?? draft?.montant,
+    echeance: saved.echeance ?? draft?.echeance,
+    emetteur: draft?.emetteur ?? saved.emetteur,
+  };
 }
 
 export function getImpotData(data: unknown): Partial<ImpotCourrierData> {

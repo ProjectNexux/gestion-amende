@@ -33,7 +33,7 @@ export default async function PubPage() {
       </div>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Date</th>
@@ -49,10 +49,10 @@ export default async function PubPage() {
               const minutesLeft = pubMinutesRemaining(item.expiresAt);
               return (
                 <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">{fmtDateTime(item.receivedAt)}</td>
-                  <td className="p-3 max-w-[220px] truncate" title={d.expediteur ?? ""}>{d.expediteur ?? "—"}</td>
-                  <td className="p-3 max-w-[200px] truncate" title={item.fileName}>{item.fileName}</td>
-                  <td className="p-3">
+                  <td data-label="Date" className="p-3">{fmtDateTime(item.receivedAt)}</td>
+                  <td data-label="Expéditeur" className="p-3 max-w-[220px] truncate" title={d.expediteur ?? ""}>{d.expediteur ?? "—"}</td>
+                  <td data-label="Document" data-heading="" className="p-3 max-w-[200px] truncate" title={item.fileName}>{item.fileName}</td>
+                  <td data-label="Suppression prévue" className="p-3">
                     {d.conserve || !item.expiresAt ? (
                       <span className="text-emerald-600">Conservé</span>
                     ) : (
@@ -65,9 +65,9 @@ export default async function PubPage() {
                       </span>
                     )}
                   </td>
-                  <td className="p-3">
+                  <td data-label="Actions" data-actions="" className="p-3">
                     <div className="flex items-center justify-end gap-1">
-                      {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
+                      {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                         fileUrl={`/api/courriers/${item.id}`}
                         downloadUrl={`/api/courriers/${item.id}?download=1`}

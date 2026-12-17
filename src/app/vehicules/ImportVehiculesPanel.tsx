@@ -236,14 +236,14 @@ export default function ImportVehiculesPanel() {
 
         {step === "mapping" && (
           <div className="space-y-3">
-            <p className="text-sm text-slate-500">Vérifiez la correspondance entre vos colonnes Excel et les champs AdminOptimove. Les colonnes non reconnues peuvent être mappées manuellement, ou ignorées.</p>
+            <p className="text-sm text-slate-500">Vérifiez la correspondance entre vos colonnes Excel et les champs CoreAdmin. Les colonnes non reconnues peuvent être mappées manuellement, ou ignorées.</p>
             <div className="overflow-hidden rounded-lg border border-slate-200">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50">
                   <tr>
                     <th className="p-2 text-left font-medium text-slate-600">Colonne Excel</th>
                     <th className="p-2 text-left font-medium text-slate-600">Exemple</th>
-                    <th className="p-2 text-left font-medium text-slate-600">Champ AdminOptimove</th>
+                    <th className="p-2 text-left font-medium text-slate-600">Champ CoreAdmin</th>
                   </tr>
                 </thead>
                 <tbody>

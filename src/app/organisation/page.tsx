@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Building2, Users, ScanLine, Send, History, UserPlus } from "lucide-react";
+import { isolatedClients } from "@/lib/operational-scope"
 import { prisma } from "@/lib/prisma";
 import { isAdminSession, getUserId } from "@/lib/auth";
 import { getCurrentOrganizationId, getCurrentOrgRole } from "@/lib/org-scope";
@@ -32,7 +33,7 @@ export default async function OrganisationPage() {
     prisma.organization.findUnique({ where: { id: organizationId } }),
     prisma.organizationMember.findMany({ where: { organizationId }, include: { user: true }, orderBy: { createdAt: "asc" } }),
     prisma.organizationInvitation.findMany({ where: { organizationId, acceptedAt: null }, orderBy: { createdAt: "desc" } }),
-    prisma.societe.count({ where: { organizationId, isOrganizationHome: false } }),
+    prisma.societe.count({ where: { organizationId, id: { notIn: isolatedClients }, isOrganizationHome: false } }),
     prisma.societe.findFirst({ where: { organizationId, isOrganizationHome: true }, select: { nom: true, emailTransmission: true } }),
     prisma.organizationAudit.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 25 }),
   ]);

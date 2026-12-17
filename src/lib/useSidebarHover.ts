@@ -1,40 +1,33 @@
 "use client";
+import {useEffect,useRef,useState} from "react";
+import {usePathname} from "next/navigation";
+import {useDisplaySettings} from "@/components/Workspace";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-
-/**
- * Shared hover-driven expand/collapse behavior for a fixed-overlay sidebar (used by both the
- * admin `Sidebar.tsx` and the client portal sidebar) — mouseenter expands, mouseleave collapses
- * after a short delay (avoids flicker when crossing internal gaps), and falls back to click-to-
- * toggle on touch/coarse-pointer devices that never fire hover events.
- */
 export function useSidebarHover() {
-  const [expanded, setExpanded] = useState(false);
-  const [supportsHover, setSupportsHover] = useState(true);
-  const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    setSupportsHover(window.matchMedia("(hover: hover) and (pointer: fine)").matches);
-  }, []);
-
-  const handleMouseEnter = useCallback(() => {
-    if (!supportsHover) return;
-    if (closeTimeoutRef.current) {
-      clearTimeout(closeTimeoutRef.current);
-      closeTimeoutRef.current = null;
+  const display=useDisplaySettings();
+  const {prefs,mobile,setMobile,settings,setSettings}=display;
+  const [hover,setHover]=useState(false);
+  const [keyboard,setKeyboard]=useState(false);
+  const timer=useRef<ReturnType<typeof setTimeout>>();
+  const rail=useRef<HTMLElement>(null);
+  const pathname=usePathname();
+  useEffect(()=>()=>clearTimeout(timer.current),[]);
+  useEffect(()=>{setKeyboard(false)},[pathname]);
+  useEffect(()=>{
+    const close=(e:PointerEvent)=>{if (!rail.current?.contains(e.target as Node)){setSettings(false);setKeyboard(false)}};
+    function key(e:KeyboardEvent) {
+      if(e.key==="Escape"){setSettings(false);setMobile(false);setHover(false);setKeyboard(false)}
+      if(e.key!=="Tab"||!mobile)return;
+      const tabs=Array.from(rail.current?.querySelectorAll<HTMLElement>("a,button:not(:disabled),select,input")??[]).filter(n=>n.getClientRects().length);
+      const first=tabs[0],last=tabs.at(-1);
+      if(e.shiftKey && document.activeElement===first){e.preventDefault();last?.focus()}
+      else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first?.focus()}
     }
-    setExpanded(true);
-  }, [supportsHover]);
-
-  const handleMouseLeave = useCallback(() => {
-    if (!supportsHover) return;
-    closeTimeoutRef.current = setTimeout(() => setExpanded(false), 150);
-  }, [supportsHover]);
-
-  const handleClick = useCallback(() => {
-    if (supportsHover) return;
-    setExpanded((prev) => !prev);
-  }, [supportsHover]);
-
-  return { expanded, collapsed: !expanded, handleMouseEnter, handleMouseLeave, handleClick };
+    document.addEventListener("pointerdown",close);document.addEventListener("keydown",key);
+    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",key)};
+  },[mobile,setMobile,setSettings]);
+  function enter(){clearTimeout(timer.current);if(matchMedia("(hover:hover) and (pointer:fine)").matches)setHover(true)}
+  function leave(){clearTimeout(timer.current);timer.current=setTimeout(()=>setHover(false),165)}
+  return {...display,rail,enter,leave,setKeyboard,expanded:prefs.pinned||hover||keyboard||settings||mobile};
 }
+

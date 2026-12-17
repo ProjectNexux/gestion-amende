@@ -64,6 +64,8 @@ export async function GET(req: NextRequest) {
   const societe = await requireSociete();
   const isAdmin = await isAdminSession();
   const tenant = await getVisibleSocieteFilter();
+  const names = typeof tenant.societe === "string" ? [tenant.societe] : tenant.societe.in;
+  const excluded = "NOT" in tenant ? tenant.NOT?.id.in ?? [] : [];
   const insensitive = { contains: q, mode: "insensitive" as const };
   const likeQ = `%${q}%`;
 
@@ -154,7 +156,8 @@ export async function GET(req: NextRequest) {
       ? prisma.$queryRaw<CourrierRow[]>`
           SELECT id, societe, type, "fileName", data
           FROM "Courrier"
-          WHERE "fileName" ILIKE ${likeQ} OR societe ILIKE ${likeQ} OR data::text ILIKE ${likeQ}
+          WHERE societe = ANY(${names}::text[]) AND NOT (id = ANY(${excluded}::text[]))
+            AND ("fileName" ILIKE ${likeQ} OR societe ILIKE ${likeQ} OR data::text ILIKE ${likeQ})
           ORDER BY "receivedAt" DESC
           LIMIT ${LIMIT}
         `

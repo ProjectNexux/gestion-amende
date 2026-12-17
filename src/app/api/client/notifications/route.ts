@@ -1,4 +1,5 @@
 import { clientDocumentFilter } from "@/lib/client-document-access";
+import { clientDocumentName } from "@/lib/client-document-name";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSociete } from "@/lib/auth";
@@ -33,7 +34,7 @@ export async function GET() {
     prisma.courrier.findMany({
       where: { ...clientDocumentFilter(societe), type: { not: "client_envoi" }, receivedAt: { gte: since } },
       orderBy: { receivedAt: "desc" },
-      select: { id: true, fileName: true, type: true, receivedAt: true },
+      select: { id: true, fileName: true, type: true, receivedAt: true, data: true },
       take: 10,
     }),
     prisma.contravention.findMany({
@@ -61,7 +62,7 @@ export async function GET() {
     ...nouveauxCourriers.map((c) => ({
       id: `courrier-${c.id}`,
       type: "courrier" as const,
-      label: `Nouveau courrier reçu : ${c.fileName}`,
+      label: `Nouveau courrier reçu : ${clientDocumentName(c)}`,
       date: c.receivedAt,
       href: `/client/courriers`,
     })),

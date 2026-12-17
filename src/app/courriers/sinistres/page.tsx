@@ -134,7 +134,7 @@ export default async function SinistresPage({
       </form>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Référence</th>
@@ -151,17 +151,17 @@ export default async function SinistresPage({
           <tbody>
             {filtered.map((s) => (
               <tr key={s.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="p-3">
+                <td data-label="Référence" data-heading="" className="p-3">
                   <Link href={`/courriers/sinistres/${s.id}`} className="font-mono text-xs font-medium text-slate-800 hover:underline">{s.reference}</Link>
                 </td>
-                <td className="p-3">{s.societe}</td>
-                <td className="p-3">{s.typeSinistre ?? "—"}</td>
-                <td className="p-3">{s.dateSinistre ?? "—"}</td>
-                <td className="p-3 font-mono text-xs">{s.vehicule?.immatriculation ?? "—"}</td>
-                <td className="p-3">{s.assureur ?? "—"}</td>
-                <td className="p-3">{s.dateLimiteReponse ?? "—"}</td>
-                <td className="p-3"><StatusBadge status={s.statut} /></td>
-                <td className="p-3 text-right">
+                <td data-label="Société" className="p-3">{s.societe}</td>
+                <td data-label="Type" className="p-3">{s.typeSinistre ?? "—"}</td>
+                <td data-label="Date du sinistre" className="p-3">{s.dateSinistre ?? "—"}</td>
+                <td data-label="Véhicule" className="p-3 font-mono text-xs">{s.vehicule?.immatriculation ?? "—"}</td>
+                <td data-label="Assureur" className="p-3">{s.assureur ?? "—"}</td>
+                <td data-label="Échéance" className="p-3">{s.dateLimiteReponse ?? "—"}</td>
+                <td data-label="Statut" className="p-3"><StatusBadge status={s.statut} /></td>
+                <td data-label="Actions" data-actions="" className="p-3 text-right">
                   <Link href={`/courriers/sinistres/${s.id}`} className="text-xs font-medium text-blue-600 hover:underline">Ouvrir</Link>
                 </td>
               </tr>

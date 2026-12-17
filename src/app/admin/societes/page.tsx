@@ -62,7 +62,7 @@ export default async function AdminSocietesPage() {
       </form>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Société</th>
@@ -78,8 +78,8 @@ export default async function AdminSocietesPage() {
               const setupUrl = pendingSetup && s.codeAccesSetupToken ? buildSetupUrl(appUrl, s.codeAccesSetupToken) : null;
               return (
                 <tr key={s.id} className="table-row align-top">
-                  <td className="p-3 font-medium text-slate-900">{s.nom}</td>
-                  <td className="p-3 font-mono text-xs text-slate-600">
+                  <td data-label="Société" data-heading="" className="p-3 font-medium text-slate-900">{s.nom}</td>
+                  <td data-label="Code d&apos;accès" className="p-3 font-mono text-xs text-slate-600">
                     {pendingSetup ? (
                       <div className="space-y-1.5">
                         <div className={expired ? "text-amber-700" : "text-slate-500"}>
@@ -98,8 +98,8 @@ export default async function AdminSocietesPage() {
                       <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-slate-700">{s.codeAcces}</span>
                     )}
                   </td>
-                  <td className="p-3 text-slate-500">{s.createdAt.toLocaleDateString("fr-FR")}</td>
-                  <td className="p-3 text-right">
+                  <td data-label="Date de création" className="p-3 text-slate-500">{s.createdAt.toLocaleDateString("fr-FR")}</td>
+                  <td data-label="Actions" data-actions="" className="p-3 text-right">
                     <form action={deleteSocieteAction.bind(null, s.id)}>
                       <button className="text-xs font-medium text-rose-700 transition hover:text-rose-800">Supprimer</button>
                     </form>

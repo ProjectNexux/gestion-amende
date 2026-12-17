@@ -1,4 +1,5 @@
 import { clientDocumentFilter } from "@/lib/client-document-access";
+import { clientDocumentName } from "@/lib/client-document-name";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireSociete } from "@/lib/auth";
@@ -33,7 +34,7 @@ export default async function ClientFavorisPage() {
     ...courriers.map((c) => ({
       id: c.id,
       kind: "courrier" as const,
-      label: c.fileName,
+      label: clientDocumentName(c),
       sousLabel: courrierTypeLabel(c.type),
       date: c.receivedAt,
       href: "/client/courriers",
@@ -56,7 +57,7 @@ export default async function ClientFavorisPage() {
         <EmptyState icon={Star} title="Aucun favori pour le moment" description="Ajoutez un document ou une contravention à vos favoris depuis « Mes documents » ou « Mes contraventions »." />
       ) : (
         <div className="table-shell">
-          <table className="w-full text-sm">
+          <table className="ca-records w-full text-sm">
             <thead className="table-head">
               <tr>
                 <th className="p-3 text-left">Type</th>
@@ -68,16 +69,16 @@ export default async function ClientFavorisPage() {
             <tbody>
               {items.map((item) => (
                 <tr key={`${item.kind}-${item.id}`} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">
+                  <td data-label="Type" className="p-3">
                     {item.kind === "courrier" ? (
                       <Badge tone={documentTypeTone(item.sousLabel)}><Mail size={11} className="mr-1 inline" />{item.sousLabel}</Badge>
                     ) : (
                       <Badge tone="warning"><FileWarning size={11} className="mr-1 inline" />Contravention</Badge>
                     )}
                   </td>
-                  <td className="max-w-xs truncate p-3 font-medium text-slate-800">{item.label}</td>
-                  <td className="p-3 text-slate-500">{fmtDateTime(item.date)}</td>
-                  <td className="p-3 text-right">
+                  <td data-label="Nom" data-heading="" className="max-w-xs truncate p-3 font-medium text-slate-800">{item.label}</td>
+                  <td data-label="Ajouté le" className="p-3 text-slate-500">{fmtDateTime(item.date)}</td>
+                  <td data-label="Actions" data-actions="" className="p-3 text-right">
                     <Link href={item.href} className="text-xs font-medium text-teal-700 hover:underline">
                       Ouvrir <Star size={12} className="ml-1 inline fill-amber-400 text-amber-500" />
                     </Link>

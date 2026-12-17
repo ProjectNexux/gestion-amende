@@ -15,7 +15,7 @@ export async function sendOrganizationInvitationEmail(opts: {
   orgRole: string;
 }) {
   const greeting = opts.prenom?.trim() ? `Bonjour ${opts.prenom.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "CoreAdmin";
   const roleLabel = opts.orgRole === "owner" ? "propriétaire" : opts.orgRole === "admin" ? "administrateur" : "collaborateur";
 
   const text = [

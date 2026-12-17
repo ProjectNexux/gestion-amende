@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // letting Next's default error page (non-JSON) reach the client and break res.json().
     return NextResponse.json({ error: "Impossible de contacter la base de données. Réessayez dans quelques instants." }, { status: 503 });
   }
-  if (!scan) return NextResponse.json({ error: "Document introuvable." }, { status: 404 });
+  if (!scan || ['bundle_original','review_split'].includes(scan.status)) return NextResponse.json({ error: "Document introuvable." }, { status: 404 });
   if (scan.status === "created") return NextResponse.json({ error: "Ce document a déjà été enregistré." }, { status: 409 });
 
   const body = await req.json().catch(() => null);
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       : await prisma.courrier.findFirst({ where, select: { id: true } });
     if (!existing) return NextResponse.json({ error: "Dossier de rattachement introuvable." }, { status: 400 });
   }
-  const visibleClient = isAdmin ? body.visibleClient === true : false;
+  const visibleClient = false;
 
   try {
     const result = await commitDocumentAnalysis(scan.id, scan.societe, { finalType, fields, duplicate, duplicateAction, targetSociete, visibleClient });

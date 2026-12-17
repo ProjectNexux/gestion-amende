@@ -9,10 +9,10 @@ type ActionButtonProps = {
   id: string;
   currentDenonciation?: string | null;
   currentPaiement?: string | null;
-  visibleClient?: boolean;
+  visibleClient?: boolean; transmitted?: boolean;
 };
 
-export function DetailActions({ id, currentDenonciation, currentPaiement, visibleClient }: ActionButtonProps) {
+export function DetailActions({ id, currentDenonciation, currentPaiement, visibleClient, transmitted }: ActionButtonProps) {
   const router = useRouter();
   const [expandDenonciation, setExpandDenonciation] = useState(false);
   const [expandPaiement, setExpandPaiement] = useState(false);
@@ -163,7 +163,7 @@ export function DetailActions({ id, currentDenonciation, currentPaiement, visibl
       {/* Client visibility */}
       <div className="card p-4">
         <button
-          onClick={handleToggleVisible}
+          disabled={!transmitted&&!visibleClient} title={!transmitted&&!visibleClient?"Transmettre avant de rendre visible":undefined} onClick={handleToggleVisible}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${
             visibleClient
               ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"

@@ -49,7 +49,7 @@ export default async function GenericCourrierPage({ params }: { params: Promise<
               fileMime={item.fileMime}
               currentType={item.type}
               detectedSociete={item.societe}
-              transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
+              visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
             />
           )}
           <BackButton fallbackHref="/courriers" label="Retour à la liste" className="btn-secondary" />

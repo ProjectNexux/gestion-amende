@@ -1,4 +1,4 @@
-import { requireSociete } from "@/lib/auth";
+import { isAdminSession, requireSociete } from "@/lib/auth";
 import ScanDocumentClient from "./ScanDocumentClient";
 import { ScanEmailInfo, EmailScanList } from "@/components/EmailScanSection";
 
@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ScanPage() {
   await requireSociete();
+  const admin = await isAdminSession();
   return (
     <div className="space-y-6">
       <header>
@@ -16,7 +17,7 @@ export default async function ScanPage() {
           et extrait les informations.
         </p>
       </header>
-      <ScanDocumentClient />
+      {admin ? <a href="/admin/scans/lot" className="btn-primary">Importer et analyser les documents</a> : <ScanDocumentClient />}
       <ScanEmailInfo />
       <EmailScanList />
     </div>

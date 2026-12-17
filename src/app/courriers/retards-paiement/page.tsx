@@ -43,7 +43,7 @@ export default async function RetardsPaiementPage() {
       <AddRetardPaiementPanel action={createRetardPaiementManuelle} />
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Bénéficiaire</th>
@@ -61,18 +61,18 @@ export default async function RetardsPaiementPage() {
               const d = getRetardPaiementData(item.data);
               return (
                 <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                  <td className="p-3">
+                  <td data-label="Bénéficiaire" data-heading="" className="p-3">
                     <Link href={`/courriers/retards-paiement/${item.id}`} className="font-medium text-slate-800 hover:underline">
                       {d.beneficiaire ?? "—"}
                     </Link>
                   </td>
-                  <td className="p-3">{d.debiteur ?? "—"}</td>
-                  <td className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
-                  <td className="p-3">{d.dateEcheance ?? "—"}</td>
-                  <td className="p-3 text-right">{fmtMoneyCents(d.montantDu)}</td>
-                  <td className="p-3 text-right font-medium">{fmtMoneyCents(resteAPayer(d))}</td>
-                  <td className="p-3"><StatusBadge status={d.statutPaiement ?? "Non payé"} /></td>
-                  <td className="p-3">{isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}</td>
+                  <td data-label="Débiteur" className="p-3">{d.debiteur ?? "—"}</td>
+                  <td data-label="Référence" className="p-3 font-mono text-xs">{d.reference ?? "—"}</td>
+                  <td data-label="Échéance" className="p-3">{d.dateEcheance ?? "—"}</td>
+                  <td data-label="Montant dû" className="p-3 text-right">{fmtMoneyCents(d.montantDu)}</td>
+                  <td data-label="Reste à payer" className="p-3 text-right font-medium">{fmtMoneyCents(resteAPayer(d))}</td>
+                  <td data-label="Statut" className="p-3"><StatusBadge status={d.statutPaiement ?? "Non payé"} /></td>
+                  <td data-label="Actions" data-actions="" className="p-3">{isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}</td>
                 </tr>
               );
             })}

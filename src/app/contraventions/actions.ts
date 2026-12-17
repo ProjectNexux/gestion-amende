@@ -10,7 +10,8 @@ import { redirect, notFound } from "next/navigation";
 import { requireSociete, isAdminSession } from "@/lib/auth";
 import { getVisibleSocieteFilter, isSocieteVisible } from "@/lib/org-scope";
 import type { TransmissionClientInfo } from "@/app/courriers/actions";
-import { sendTransmissionNotifications } from "@/app/courriers/actions";
+import type { NotificationPlan } from "@/lib/centre/outbox";
+import { planNotification, finishNotification, fineNotice, retryNotification } from "@/lib/centre/individual";
 
 function getStr(fd: FormData, k: string) {
   const v = fd.get(k);
@@ -179,7 +180,8 @@ export async function toggleVisibleClientAction(id: string, next: boolean) {
   const existing = await prisma.contravention.findFirst({ where: { id, ...(await getVisibleSocieteFilter()) } });
   if (!existing) notFound();
 
-  await prisma.contravention.update({ where: { id }, data: { visibleClient: next } });
+  if(next&&!(await import("@/lib/fine-delivery-status")).deliveryStatus(existing).sent)notFound()
+  await prisma.contravention.updateMany({where:{id,societe:existing.societe,updatedAt:existing.updatedAt},data:{visibleClient:next}});
   revalidatePath("/contraventions");
   revalidatePath(`/contraventions/${id}`);
   revalidatePath("/client");
@@ -198,21 +200,12 @@ export async function transmitContraventionToClientAction(
   try {
     const targets = transmissionTargets(targetSociete);
     for (const name of targets) if (!(await isSocieteVisible(name))) return { success: false as const, error: "Société destinataire introuvable." };
-    const result = await persistFineTransmission(prisma, contraventionId, targets, await getVisibleSocieteFilter(), opts);
+    const plan = await planNotification(opts, targets);
+    let queued: NotificationPlan | undefined;
+    const result = await persistFineTransmission(prisma, contraventionId, targets, await getVisibleSocieteFilter(), opts,
+      plan ? async (tx, saved) => { queued = await plan(tx, fineNotice(contraventionId, saved)); } : undefined);
     if (result.skipped) return { success: true as const, skipped: true, numDossier: result.numDossier, renumbered: false, notificationWarning: undefined };
-    let notificationWarning: string | undefined;
-    if (opts.notifyByEmail && opts.recipientUserIds?.length) {
-      try {
-        const notifications = await sendTransmissionNotifications(opts.recipientUserIds, targets, result.transmission.titre ?? result.numDossier, opts.message ?? undefined, { contraventionId });
-        await prisma.contravention.updateMany({
-          where: { id: contraventionId, transmissionClient: { path: ["transmisAt"], equals: result.transmission.transmisAt } },
-          data: { transmissionClient: { ...result.transmission, notifications } as unknown as Prisma.InputJsonValue },
-        });
-        if (notifications.some(notification => notification.status === "echec")) notificationWarning = "La contravention est disponible dans le portail client, mais certaines notifications e-mail ont échoué. Vous pouvez les renvoyer depuis ce dossier.";
-      } catch {
-        notificationWarning = "La contravention est bien disponible dans le portail client. L’envoi du mail n’a pas pu être confirmé ; vérifiez avant de le renvoyer.";
-      }
-    }
+    const notificationWarning = await finishNotification(queued);
     revalidatePath("/contraventions"); revalidatePath(`/contraventions/${contraventionId}`);
     revalidatePath("/admin/scans"); revalidatePath("/client"); revalidatePath("/client/contraventions");
     return { success: true as const, numDossier: result.numDossier, renumbered: result.renumbered, notificationWarning };
@@ -224,27 +217,11 @@ export async function transmitContraventionToClientAction(
 }
 
 export async function resendFailedContraventionNotificationsAction(contraventionId: string) {
-  const isAdmin = await isAdminSession();
-  if (!isAdmin) notFound();
-
-  const existing = await prisma.contravention.findFirst({ where: { id: contraventionId, ...(await getVisibleSocieteFilter()) }, select: { transmissionClient: true, societe: true } });
-  if (!existing) notFound();
-  const existingTransmission = existing.transmissionClient as TransmissionClientInfo | null;
-  if (!existingTransmission?.notifications) return;
-
-  const failedIds = existingTransmission.notifications.filter((n) => n.status === "echec").map((n) => n.userId);
-  if (failedIds.length === 0) return;
-
-  const retried = await sendTransmissionNotifications(failedIds, existingTransmission.societes ?? [existing.societe], existingTransmission.titre ?? "Contravention", existingTransmission.message ?? undefined, { contraventionId });
-  const retriedIds = new Set(retried.map((r) => r.userId));
-  const notifications = [...existingTransmission.notifications.filter((n) => !retriedIds.has(n.userId)), ...retried];
-
-  await prisma.contravention.update({
-    where: { id: contraventionId },
-    data: { transmissionClient: { ...existingTransmission, notifications } as unknown as Prisma.InputJsonValue },
-  });
+  if (!(await isAdminSession())) notFound();
+  const warning = await retryNotification("pv", contraventionId);
   revalidatePath("/contraventions");
   revalidatePath(`/contraventions/${contraventionId}`);
+  return warning;
 }
 
 export async function retirerContraventionDuPortailClientAction(contraventionId: string) {

@@ -2,7 +2,7 @@ import { scanFileName } from "@/lib/scan-file-name";
 import { distinctScanImports } from "@/lib/scan-list";
 import { prisma } from "@/lib/prisma";
 import { courrierTreatment } from "@/lib/courrier-treatment";
-import { fineDeliveryStatus } from "@/lib/fine-delivery-status";
+import { deliveryStatus } from "@/lib/fine-delivery-status";
 import type { TransmissionClientInfo } from "@/app/courriers/actions";
 
 export async function getReceivedScans(scope: { societe: string } | { societe: { in: string[] } }) {
@@ -21,11 +21,11 @@ export async function getReceivedScans(scope: { societe: string } | { societe: {
   const [courriers, fines] = await Promise.all([
     courrierIds.length ? prisma.courrier.findMany({
       where: { id: { in: courrierIds }, ...scope },
-      select: { id: true, societe: true, fileName: true, type: true, data: true, sinistreId: true, sinistre: { select: { statut: true } } },
+      select: { id: true, societe: true, fileName: true, type: true, data: true, visibleClient: true, societesDestinataires: true, sinistreId: true, sinistre: { select: { statut: true } } },
     }) : [],
     fineIds.length ? prisma.contravention.findMany({
       where: { id: { in: fineIds }, ...scope },
-      select: { id: true, societe: true, numDossier: true, numAvis: true, immatriculationOcr: true, dateInfraction: true, transmissionClient: true, societesDestinataires: true },
+      select: { id: true, societe: true, numDossier: true, numAvis: true, immatriculationOcr: true, dateInfraction: true, transmissionClient: true, visibleClient: true, societesDestinataires: true },
     }) : [],
   ]);
   const courrierById = new Map(courriers.map(courrier => [courrier.id, courrier]));
@@ -34,6 +34,7 @@ export async function getReceivedScans(scope: { societe: string } | { societe: {
   return scans.map(scan => {
     const courrier = scan.courrierId ? courrierById.get(scan.courrierId) : undefined;
     const fine = scan.contraventionId ? fineById.get(scan.contraventionId) : undefined;
+    const delivery = fine ? deliveryStatus(fine) : courrier ? deliveryStatus(courrier) : null;
     const data = (courrier?.data as Record<string, unknown> | null) ?? {};
     return {
       ...scan,
@@ -45,7 +46,8 @@ export async function getReceivedScans(scope: { societe: string } | { societe: {
       sinistreId: courrier?.sinistreId ?? null,
       courrierType: courrier?.type ?? null,
       transmissionClient: (fine?.transmissionClient ?? data.transmissionClient ?? null) as TransmissionClientInfo | null,
-      treatment: fine ? (fineDeliveryStatus(fine).sent ? "traite" as const : "non-traite" as const) : courrier ? courrierTreatment(courrier) : null,
+      delivery,
+      treatment: fine ? (delivery?.sent ? "traite" as const : "non-traite" as const) : courrier ? courrierTreatment(courrier) : null,
     };
   });
 }

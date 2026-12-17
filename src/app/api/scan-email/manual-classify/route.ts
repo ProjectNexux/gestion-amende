@@ -26,11 +26,11 @@ export async function POST(req: NextRequest) {
     : scanIds;
   const finalType = body.finalType as string;
   const fields = (body.fields ?? {}) as DocumentFields;
-  const visibleClient = body.visibleClient === true;
+  const visibleClient = false;
   const manualClassificationNote = typeof body.manualClassificationNote === "string" ? body.manualClassificationNote : null;
 
   const scans = await prisma.emailScan.findMany({
-    where: { id: { in: scanIds }, ...(await getVisibleSocieteFilter()) },
+    where: { status:{notIn:['bundle_original','review_split']}, id: { in: scanIds }, ...(await getVisibleSocieteFilter()) },
     orderBy: { createdAt: "asc" },
     select: { id: true, messageId: true, fileName: true, fileMime: true, fileSize: true, receivedAt: true, createdAt: true, ocrText: true },
   });

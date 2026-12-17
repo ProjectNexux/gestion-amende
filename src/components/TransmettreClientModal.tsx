@@ -3,7 +3,9 @@
 import { runFineBatch } from "@/lib/fine-batch";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Send, X, Eye, CheckCircle2, RefreshCcw, XCircle, ArrowRightLeft, Users, Star, AlertTriangle } from "lucide-react";
+import { deliveryStatus, formatFineDeliveryDate } from "@/lib/fine-delivery-status";
+import { DeliveryBadges } from "@/components/DeliveryBadges";
+import { Send, X, Eye, RefreshCcw, XCircle, ArrowRightLeft, Users, AlertTriangle } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { DocumentViewerTrigger } from "@/components/DocumentViewerTrigger";
 import { COURRIER_TYPES } from "@/lib/courriers";
@@ -19,7 +21,7 @@ import {
   resendFailedContraventionNotificationsAction,
 } from "@/app/contraventions/actions";
 
-type RecipientUser = { id: string; prenom: string; nom: string; email: string; isPrincipal: boolean; societe: string };
+type Company = { name: string; canNotify: boolean };
 
 type Props = {
   /** "courrier" (défaut) relie un `Courrier`, "contravention" relie une `Contravention`. */
@@ -31,6 +33,8 @@ type Props = {
   /** Catégorie éditable — uniquement pertinente pour un Courrier. */
   currentType?: string;
   detectedSociete?: string | null;
+  visibleClient?: boolean;
+  societesDestinataires?: string[];
   transmission?: TransmissionClientInfo | null;
   /** Bouton compact (icône seule) pour les lignes de tableau, ou pleine largeur avec libellé. */
   compact?: boolean;
@@ -41,7 +45,8 @@ type Props = {
 
 /** Shares the existing document with one or more companies. Portal access is enforced
  * server-side through visibleClient and societesDestinataires; notifications grant no access. */
-export function TransmettreClientButton({ kind = "courrier", id, fileName, fileMime, currentType, detectedSociete, transmission, compact, batchIds, batchLabels, onBatchComplete }: Props) {
+export function TransmettreClientButton({ kind = "courrier", id, fileName, fileMime, currentType, detectedSociete, transmission, visibleClient, societesDestinataires, compact, batchIds, batchLabels, onBatchComplete }: Props) {
+  const delivery = deliveryStatus({ transmissionClient: transmission, visibleClient, societesDestinataires });
   const router = useRouter();
   const [batchResults, setBatchResults] = useState<{ id: string; status: string; message?: string }[]>([]);
   const [batchProgress, setBatchProgress] = useState("");
@@ -58,8 +63,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [recipients, setRecipients] = useState<RecipientUser[] | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [contacts, setContacts] = useState<string[]>([]);
   const [notifyByEmail, setNotifyByEmail] = useState(true);
 
   useEffect(() => {
@@ -73,19 +77,22 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
     if (!open) return;
     const controller = new AbortController();
     setSocietes(null);
+    setContacts([]);
     setSocieteSearch("");
     setSocietesError(false);
-    fetch("/api/admin/societes-list", { cache: "no-store", signal: controller.signal })
+    fetch("/api/admin/societes-list?notifications=1", { cache: "no-store", signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error("Chargement impossible");
         const list: unknown = await response.json();
-        if (!Array.isArray(list) || !list.every(name => typeof name === "string")) throw new Error("Liste invalide");
-        return list as string[];
+        if (!Array.isArray(list) || !list.every(item => typeof item?.name === "string" && typeof item.canNotify === "boolean")) throw new Error("Liste invalide");
+        return list as Company[];
       })
       .then(list => {
         if (controller.signal.aborted) return;
-        setSocietes(list);
-        setSelectedSocietes(previous => previous.filter(name => list.includes(name)));
+        const names = list.map(item => item.name);
+        setContacts(list.filter(item => item.canNotify).map(item => item.name));
+        setSocietes(names);
+        setSelectedSocietes(previous => previous.filter(name => names.includes(name)));
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -98,46 +105,24 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
   const normalizeCompany = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr").trim();
   const filteredSocietes = societes?.filter(name => normalizeCompany(name).includes(normalizeCompany(societeSearch))) ?? [];
 
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setRecipients(null);
-    setSelectedIds(new Set());
-    Promise.all(selectedSocietes.map(async (name) => {
-      const response = await fetch(`/api/admin/societes/${encodeURIComponent(name)}/users`);
-      if (!response.ok) throw new Error("Impossible de charger les destinataires.");
-      const users: RecipientUser[] = await response.json();
-      return users.map((user) => ({ ...user, societe: name }));
-    })).then((groups) => {
-      if (cancelled) return;
-      const list = groups.flat();
-      setRecipients(list);
-      setSelectedIds(new Set(list.filter((u) => u.isPrincipal).map((u) => u.id)));
-    }).catch(() => {
-      if (!cancelled) {
-        setRecipients([]);
-        setError("Impossible de charger les destinataires. Réessayez ou transmettez sans notification e-mail.");
-      }
-    });
-    return () => { cancelled = true; };
-  }, [open, selectedSocietes]);
+  const unavailable = selectedSocietes.filter(name => !contacts.includes(name));
+  const notificationChoice = selectedSocietes.length > 0 && (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs text-slate-600">
+      <label className="flex items-center gap-2 font-medium text-slate-800">
+        <input type="checkbox" disabled={pending} checked={notifyByEmail} onChange={event => setNotifyByEmail(event.target.checked)} className="h-4 w-4 rounded border-slate-300" />
+        Notifier les entreprises par e-mail
+      </label>
+      {notifyByEmail ? <>
+        <p>Un seul récapitulatif par entreprise à son adresse de transmission, à partir de 18 h (heure de Paris). Après 18 h, les documents passent au lendemain.</p>
+        <p>Si l’échéance est dépassée ou à trois jours ou moins, une alerte part immédiatement. Les documents restent sur le portail.</p>
+        {societes && unavailable.length > 0 && <p className="font-medium text-amber-800">Portail uniquement pour {unavailable.join(", ")}. L’adresse de transmission est absente ou indisponible.</p>}
+      </> : <p>Le document sera disponible sur le portail sans nouvelle notification.</p>}
+    </div>
+  );
 
   function toggleSociete(name: string) {
     setSelectedSocietes((previous) => previous.includes(name) ? previous.filter((s) => s !== name) : [...previous, name]);
     setError(null);
-  }
-
-  function toggleRecipient(userId: string) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) next.delete(userId);
-      else next.add(userId);
-      return next;
-    });
-  }
-
-  function selectAllActive() {
-    setSelectedIds(new Set((recipients ?? []).map((u) => u.id)));
   }
 
   async function confirmTransmission() {
@@ -145,19 +130,14 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
       setError("Choisissez au moins une société destinataire.");
       return;
     }
-    if (notifyByEmail && selectedIds.size === 0) {
-      setError("Sélectionnez au moins un destinataire, ou décochez la notification par e-mail.");
-      return;
-    }
     setPending(true);
     setError(null);
     try {
-      const recipientUserIds = Array.from(selectedIds);
       if (kind === "contravention") {
         if (batchIds) {
           setBatchResults([]);
           const { completed, problems, warnings } = await runFineBatch(batchIds, completedBatchIds,
-            value => transmitContraventionToClientAction(value, selectedSocietes, { titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail, onlyIfUnsent: true }),
+            value => transmitContraventionToClientAction(value, selectedSocietes, { titre: titre || undefined, message: message || undefined, notifyByEmail, onlyIfUnsent: true }),
             (index, total, outcomes) => { setBatchProgress(`Transmission ${index} / ${total}… Gardez cette fenêtre ouverte.`); setBatchResults(outcomes); });
           setCompletedBatchIds(previous => new Set([...previous, ...completed]));
           onBatchComplete?.(completed);
@@ -166,11 +146,12 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
           if (problems.length || warnings.length) { setError([...new Set([...problems, ...warnings])].join(" ")); return; }
           return;
         }
-        const result = await transmitContraventionToClientAction(id, selectedSocietes, { titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
+        const result = await transmitContraventionToClientAction(id, selectedSocietes, { titre: titre || undefined, message: message || undefined, notifyByEmail });
         if (!result.success) { setError(result.error); return; }
         if (result.notificationWarning) { setError(result.notificationWarning); router.refresh(); return; }
       } else {
-        await transmitCourrierToClientAction(id, selectedSocietes, { type, titre: titre || undefined, message: message || undefined, recipientUserIds, notifyByEmail });
+        const result = await transmitCourrierToClientAction(id, selectedSocietes, { type, titre: titre || undefined, message: message || undefined, notifyByEmail });
+        if (result.notificationWarning) { setError(result.notificationWarning); router.refresh(); return; }
       }
       setOpen(false);
       setChangingDestinataire(false);
@@ -197,9 +178,11 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
   async function handleResendFailed() {
     setPending(true);
     try {
-      if (kind === "contravention") await resendFailedContraventionNotificationsAction(id);
-      else await resendFailedCourrierNotificationsAction(id);
+      const warning = kind === "contravention" ? await resendFailedContraventionNotificationsAction(id) : await resendFailedCourrierNotificationsAction(id);
+      setError(warning ?? null);
       router.refresh();
+    } catch {
+      setError("Relance impossible. Vérifiez la visibilité et les destinataires du document.");
     } finally {
       setPending(false);
     }
@@ -215,7 +198,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
 
   return (
     <>
-      <button type="button" disabled={batchIds !== undefined && batchIds.length === 0} onClick={() => { if (batchIds) { setBatchProgress(""); setBatchResults([]); setCompletedBatchIds(new Set()); } setOpen(true); }} className={`${triggerClass} disabled:opacity-40`} title="Transmettre au client">
+      <button type="button" disabled={batchIds !== undefined && batchIds.length === 0} onClick={() => { if (batchIds) { setBatchProgress(""); setBatchResults([]); setCompletedBatchIds(new Set()); } setError(null); setOpen(true); }} className={`${triggerClass} disabled:opacity-40`} title="Transmettre au client">
         <Send size={compact ? 15 : 13} /> {!compact && (batchIds ? `Transmettre ${batchIds.length} amende(s)` : "Transmettre au client")}
       </button>
 
@@ -228,35 +211,38 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
             {batchProgress && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{batchProgress}</p>}
             {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
-            {transmission && !changingDestinataire ? (
+            {!batchIds && visibleClient !== undefined && <DeliveryBadges status={delivery} />}
+            {transmission && delivery.sent && !changingDestinataire ? (
               <div className="space-y-3">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-                  <p className="flex items-center gap-1.5 font-medium"><CheckCircle2 size={14} /> Déjà transmis</p>
+                  <p className="font-medium">Dernière transmission enregistrée</p>
                   <dl className="mt-2 space-y-1 text-xs">
-                    <div className="flex justify-between"><dt>Sociétés destinataires</dt><dd className="font-medium">{(transmission.societes ?? [transmission.societe]).join(", ")}</dd></div>
-                    <div className="flex justify-between"><dt>Date de transmission</dt><dd>{new Date(transmission.transmisAt).toLocaleString("fr-FR")}</dd></div>
+                    <div className="flex justify-between"><dt>Sociétés destinataires</dt><dd className="font-medium">{delivery.targets.join(", ") || "Non renseigné"}</dd></div>
+                    <div className="flex justify-between"><dt>Date de transmission</dt><dd>{delivery.sentAt ? formatFineDeliveryDate(delivery.sentAt) : "Non renseignée"}</dd></div>
                     <div className="flex justify-between"><dt>Statut de consultation</dt><dd>{transmission.statutConsultation}</dd></div>
                   </dl>
                 </div>
 
                 {transmission.notifications && transmission.notifications.length > 0 && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                    <p className="mb-1.5 flex items-center gap-1.5 font-medium text-slate-700"><Users size={13} /> Notifications e-mail</p>
+                    <p className="mb-1.5 flex items-center gap-1.5 font-medium text-slate-700"><Users size={13} /> Historique des notifications individuelles</p>
                     <ul className="space-y-1">
                       {transmission.notifications.map((n) => (
                         <li key={n.userId} className="flex items-center justify-between">
                           <span>{n.prenom} {n.nom} <span className="text-slate-400">({n.email})</span></span>
                           {n.status === "envoye" ? (
                             <span className="text-emerald-600">Envoyé</span>
+                          ) : n.status === "regroupe" || n.status === "couvert" ? (
+                            <span>{n.status === "regroupe" ? "Relance regroupée" : "Entreprise déjà informée"}</span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-rose-600"><AlertTriangle size={11} /> Échec</span>
                           )}
                         </li>
                       ))}
                     </ul>
-                    {failedNotifications.length > 0 && (
-                      <button type="button" onClick={handleResendFailed} disabled={pending} className="btn-secondary mt-2 text-xs disabled:opacity-50">
-                        <RefreshCcw size={12} /> Renvoyer aux destinataires en échec
+                    {failedNotifications.length > 0 && visibleClient !== false && (
+                      <button type="button" onClick={handleResendFailed} disabled={pending || !notifyByEmail} className="btn-secondary mt-2 text-xs disabled:opacity-50">
+                        <RefreshCcw size={12} /> Regrouper les relances par entreprise
                       </button>
                     )}
                   </div>
@@ -273,6 +259,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                     <Eye size={13} /> Visualiser le document
                   </DocumentViewerTrigger>
                 )}
+                {notificationChoice}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={handleRetirer} disabled={pending} className="btn-secondary text-xs text-rose-700 disabled:opacity-50">
                     <XCircle size={13} /> Retirer du portail client
@@ -280,7 +267,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                   <button type="button" onClick={() => setChangingDestinataire(true)} className="btn-secondary text-xs">
                     <ArrowRightLeft size={13} /> Modifier les sociétés destinataires
                   </button>
-                  <button type="button" onClick={confirmTransmission} disabled={pending} className="btn-secondary text-xs">
+                  <button type="button" onClick={confirmTransmission} disabled={pending || !societes || societesError || selectedSocietes.length !== delivery.targets.length} className="btn-secondary text-xs">
                     <RefreshCcw size={13} /> Transmettre à nouveau
                   </button>
                 </div>
@@ -304,7 +291,7 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                   </DocumentViewerTrigger>
                 )}
 
-                {kind === "contravention" && fileName && <p className="rounded-lg bg-brand-50 p-3 text-xs text-slate-700">L’avis original est disponible dans le portail client et sera joint au mail si vous activez la notification.<br /><strong className="break-all">{fileName}</strong></p>}
+                {kind === "contravention" && fileName && <p className="rounded-lg bg-brand-50 p-3 text-xs text-slate-700">Le client pourra télécharger l’avis original depuis son portail.<br /><strong className="break-all">{fileName}</strong></p>}
                 <fieldset className="rounded-lg border border-slate-200 p-3">
                   <legend className="px-1 text-xs font-medium text-slate-600">Sociétés destinataires *</legend>
                   <p className="mb-2 text-xs text-slate-500">Recherchez un client par son nom, puis cochez une ou plusieurs sociétés.</p>
@@ -342,53 +329,17 @@ export function TransmettreClientButton({ kind = "courrier", id, fileName, fileM
                 </label>
 
                 <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-slate-600">Message (facultatif)</span>
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Note du dossier (facultative, hors e-mail)</span>
                   <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} className="field text-sm" />
                 </label>
 
-                {selectedSocietes.length > 0 && (
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600"><Users size={13} /> Destinataires (utilisateurs actifs)</span>
-                      {(recipients?.length ?? 0) > 0 && (
-                        <button type="button" onClick={selectAllActive} className="text-xs font-medium text-brand-600 hover:underline">
-                          Sélectionner tous les utilisateurs actifs
-                        </button>
-                      )}
-                    </div>
-                    {recipients === null ? (
-                      <p className="text-xs text-slate-400">Chargement…</p>
-                    ) : recipients.length === 0 ? (
-                      <p className="text-xs text-slate-500">Aucun utilisateur actif pour les sociétés sélectionnées — la transmission au portail reste possible sans notification e-mail.</p>
-                    ) : (
-                      <ul className="space-y-1.5">
-                        {recipients.map((u) => (
-                          <li key={u.id} className="flex items-center gap-2 text-xs">
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.has(u.id)}
-                              onChange={() => toggleRecipient(u.id)}
-                              disabled={!notifyByEmail}
-                              className="h-3.5 w-3.5 rounded border-slate-300"
-                            />
-                            <span className="min-w-0 flex-1 truncate">{u.societe} — {u.prenom} {u.nom} <span className="text-slate-400">({u.email})</span></span>
-                            {u.isPrincipal && <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold uppercase text-amber-600"><Star size={10} fill="currentColor" /> Principal</span>}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <label className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-2 text-xs text-slate-700">
-                      <input type="checkbox" disabled={pending} checked={notifyByEmail} onChange={(e) => setNotifyByEmail(e.target.checked)} className="h-3.5 w-3.5 rounded border-slate-300" />
-                      Notifier par e-mail les destinataires sélectionnés
-                    </label>
-                  </div>
-                )}
+                {notificationChoice}
 
                 <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                   <button type="button" disabled={pending} onClick={() => { setOpen(false); setChangingDestinataire(false); }} className="btn-secondary text-xs">
                     <X size={13} /> {batchProgress && !pending ? "Fermer le bilan" : "Annuler"}
                   </button>
-                  <button type="button" onClick={confirmTransmission} disabled={pending || (batchIds !== undefined && batchIds.every(value => completedBatchIds.has(value))) || !selectedSocietes.length || (notifyByEmail && recipients === null)} className="btn-primary text-xs disabled:opacity-50">
+                  <button type="button" onClick={confirmTransmission} disabled={pending || (batchIds !== undefined && batchIds.every(value => completedBatchIds.has(value))) || !selectedSocietes.length || !societes || societesError} className="btn-primary text-xs disabled:opacity-50">
                     <Send size={13} /> {pending ? "Transmission…" : `Transmettre à ${selectedSocietes.length} société(s)`}
                   </button>
                 </div>

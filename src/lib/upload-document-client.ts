@@ -1,6 +1,10 @@
 /** Large originals bypass the hosting request limit using an owner-bound private upload. */
-export async function uploadDocument(file: File, queue = false) {
+export async function uploadDocument(file: File, queue = false, plan?:import('./page-plan').PagePlan, lot?:string, reviewed=false,insights?:unknown[]) {
   const data = new FormData();
+  if(reviewed&&insights?.length)data.append("insights",JSON.stringify(insights));
+  if(reviewed)data.append("previewConfirmed","true");
+  if(lot)data.append('lot',lot);
+  if(plan)data.append('pagePlan',JSON.stringify(plan));
   if (queue) data.append('queue', 'true');
   if (file.size > 3 * 1024 * 1024) {
     const prepared = await fetch('/api/documents/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size, mime: file.type === 'image/jpg' ? 'image/jpeg' : file.type }), signal: AbortSignal.timeout(30_000) });

@@ -12,7 +12,7 @@ export async function sendClientInvitationEmail(opts: {
   contactFirstName?: string | null;
 }) {
   const greeting = opts.contactFirstName?.trim() ? `Bonjour ${opts.contactFirstName.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "CoreAdmin";
   const loginUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://gestion-amende.vercel.app").replace(/\/$/, "") + "/login";
 
   const text = [

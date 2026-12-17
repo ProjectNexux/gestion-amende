@@ -37,27 +37,27 @@ export function PriorityPanel({
   items,
   title = "À traiter",
   className,
+  toggle,
   totalCount,
 }: {
   items: PriorityItem[];
   title?: string;
   className?: string;
-  /** Nombre réel total (peut dépasser items.length si la liste est volontairement tronquée) —
-   * affiché dans le badge pour toujours correspondre à la carte KPI qui pointe vers ce panneau. */
-  totalCount?: number;
+  totalCount: number;
+  toggle?: { href: string; label: string };
 }) {
   const hasUrgent = items.length > 0;
-  const total = totalCount ?? items.length;
-  const truncated = total > items.length;
+  const warning = hasUrgent && items.every(i => i.tone === "warning");
+  const total = totalCount;
   return (
-    <div className={cn("flex h-full flex-col overflow-hidden rounded-[16px] border bg-white shadow-card", hasUrgent ? "border-danger-100" : "border-slate-200", className)}>
-      <div className={cn("flex items-center justify-between gap-2 border-b px-5 py-3.5", hasUrgent ? "border-danger-100 bg-danger-50/40" : "border-slate-200 bg-slate-50/70")}>
+    <div className={cn("flex h-full flex-col overflow-hidden rounded-[16px] border bg-white shadow-card", warning ? "border-amber-200" : hasUrgent ? "border-danger-100" : "border-slate-200", className)}>
+      <div className={cn("flex items-center justify-between gap-2 border-b px-5 py-3.5", warning ? "border-amber-200 bg-amber-50" : hasUrgent ? "border-danger-100 bg-danger-50/40" : "border-slate-200 bg-slate-50/70")}>
         <div className="flex items-center gap-2">
           <ListChecks size={15} className="text-brand-600" />
           <h2 className="text-[14px] font-bold text-slate-900">{title}</h2>
         </div>
         {total > 0 && (
-          <span className="grid h-5 min-w-5 place-items-center rounded-full bg-danger-500 px-1.5 text-[11px] font-bold text-white">{total}</span>
+          <span className={cn("grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold text-white", warning ? "bg-amber-800" : "bg-danger-500")}>{total}</span>
         )}
       </div>
       <div className="flex-1 px-2 py-1.5">
@@ -82,13 +82,13 @@ export function PriorityPanel({
                   <item.icon size={16} strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-slate-800">
+                  <span className="block [overflow-wrap:anywhere] text-[13px] font-semibold text-slate-800">
                     {item.title}
-                    {item.societe && <span className="truncate text-[11px] font-normal text-slate-400">— {item.societe}</span>}
+                    {item.societe && <span className="block text-xs font-normal text-slate-500">{item.societe}</span>}
                   </span>
-                  <span className="block truncate text-[12px] text-slate-500">{item.subtitle}</span>
+                  <span className="block line-clamp-2 [overflow-wrap:anywhere] text-xs text-slate-500">{item.subtitle}</span>
                   {item.action && (
-                    <span className="mt-0.5 block truncate text-[11.5px] font-medium text-brand-600">→ {item.action}</span>
+                    <span className="mt-0.5 block [overflow-wrap:anywhere] text-xs font-medium text-brand-600">→ {item.action}</span>
                   )}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
@@ -101,10 +101,10 @@ export function PriorityPanel({
                 </span>
               </Link>
             ))}
-            {truncated && (
-              <div className="px-3.5 py-2 text-center text-[11.5px] font-medium text-slate-400">
-                + {total - items.length} autre{total - items.length > 1 ? "s" : ""} dossier{total - items.length > 1 ? "s" : ""} urgent{total - items.length > 1 ? "s" : ""}
-              </div>
+            {toggle && (
+              <Link href={toggle.href} className="block px-3 py-3 text-center text-sm font-medium text-brand-700 hover:underline">
+                {toggle.label}
+              </Link>
             )}
           </div>
         )}

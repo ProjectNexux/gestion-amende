@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 export function StatCard({ icon: Icon, label, value, href }: { icon: LucideIcon; label: string; value: number; href: string }) {
   return (
     <Link href={href} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-300 hover:shadow-md">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
         <div className="grid h-10 w-10 place-items-center rounded-lg bg-brand-50 text-brand-600 transition group-hover:bg-brand-100">
           <Icon size={18} />
         </div>
@@ -39,7 +39,7 @@ export function KV({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
       <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{k}</div>
-      <div className="mt-0.5 text-slate-800">{v}</div>
+      <div className="mt-0.5 [overflow-wrap:anywhere] text-slate-800">{v}</div>
     </div>
   );
 }
@@ -59,6 +59,7 @@ export function humanizeAction(a: string): string {
     utilisateur_active: "Utilisateur activé",
     utilisateur_desactive: "Utilisateur désactivé",
     utilisateur_supprime: "Utilisateur supprimé",
+    document_affiche: "Document affiché sur le portail",
     document_transmis: "Document transmis au client",
     document_retire: "Document retiré du portail client",
   };

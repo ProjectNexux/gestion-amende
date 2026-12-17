@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { NavControls } from "@/components/Workspace";
 import Link from "next/link";
-import { Search, Bell, ChevronDown, LogOut, Loader2, ArrowLeft, Building2, Menu } from "lucide-react";
+import { Search, Bell, ChevronDown, LogOut, Loader2, ArrowLeft, Building2, UploadCloud } from "lucide-react";
 import { NewDocumentMenu } from "@/components/NewDocumentMenu";
 import type { SearchResultGroup } from "@/app/api/search/route";
 
@@ -27,6 +28,9 @@ const BREADCRUMBS: { prefix: string; section: string; page: string }[] = [
   { prefix: "/comptabilite/factures", section: "Comptabilité", page: "Factures" },
   { prefix: "/comptabilite/impots", section: "Comptabilité", page: "Impôts" },
   { prefix: "/admin/clients", section: "Administration", page: "Clients" },
+  { prefix: "/admin/scans/lot", section: "Documents", page: "Importer" },
+  { prefix: "/admin/scans", section: "Documents", page: "À traiter" },
+  { prefix: "/admin/traitement", section: "Documents", page: "Traitement" },
   { prefix: "/admin", section: "Administration", page: "Sociétés" },
 ];
 
@@ -36,7 +40,7 @@ function resolveBreadcrumb(pathname: string): { section: string; page: string } 
   return match ?? { section: "Gestion", page: "" };
 }
 
-export function Topbar({ societe, admin, organizationName, onOpenMobile }: { societe: string; admin: boolean; organizationName?: string | null; onOpenMobile?: () => void }) {
+export function Topbar({ societe, admin, organizationName }: { societe: string; admin: boolean; organizationName?: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const { section, page } = resolveBreadcrumb(pathname);
@@ -86,6 +90,7 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
     return () => document.removeEventListener("mousedown", onClick);
   }, [searchOpen]);
 
+  useEffect(()=>{setSearchOpen(false);setMenuOpen(false)},[pathname]);
   const hasQuery = query.trim().length >= 2;
   const hasResults = groups.some((g) => g.items.length > 0);
 
@@ -108,14 +113,7 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
 
   return (
     <header className="sticky top-0 z-20 flex min-h-[68px] shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200/80 bg-white/80 px-2 py-2 sm:gap-3 sm:px-6 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur-md">
-      <button
-        type="button"
-        onClick={onOpenMobile}
-        aria-label="Ouvrir le menu"
-        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 lg:hidden"
-      >
-        <Menu size={18} />
-      </button>
+      <NavControls/>
       {showBackButton && (
         <button
           type="button"
@@ -131,7 +129,7 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
         <div className="truncate text-[15px] font-bold leading-tight text-slate-900">{page}</div>
       </div>
 
-      <div ref={searchRef} className="relative hidden lg:block">
+      <div ref={searchRef} className="ca-search relative hidden lg:block">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
@@ -183,17 +181,20 @@ export function Topbar({ societe, admin, organizationName, onOpenMobile }: { soc
         )}
       </div>
 
-      <Link
-        href="/"
-        title="Notifications"
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event("coreadmin:notifications"))}
+        aria-haspopup="dialog"
+        title="Notifications de l’assistance"
+        aria-label="Notifications de l’assistance"
         className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-700"
       >
         <Bell size={17} />
-      </Link>
+      </button>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 md:ml-0">
 
-        <NewDocumentMenu compact />
+        {admin ? (!pathname.startsWith("/admin/scans") && !pathname.startsWith("/admin/traitement/") && <Link className="btn-primary" aria-label="Importer des documents" href="/admin/scans/lot"><UploadCloud size={17}/><span className="hidden sm:inline">Importer</span></Link>) : <NewDocumentMenu compact />}
       </div>
 
       <div ref={ref} className="relative shrink-0 border-l border-slate-200 pl-1.5 sm:pl-3.5">

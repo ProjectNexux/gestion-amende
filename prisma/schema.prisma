@@ -9,6 +9,8 @@ datasource db {
 }
 
 model Societe {
+  displayStyle WorkspaceStyle?
+  tickets SupportTicket[]
   id        String @id @default(cuid())
   nom       String @unique
   codeAcces String
@@ -183,6 +185,12 @@ model Favori {
 }
 
 model User {
+  supportOwner SupportOwner?
+  workspaceSessions WorkspaceSession[]
+  displayPreference DisplayPreference?
+  tickets SupportTicket[]
+  interventions TicketEvent[]
+  inbox TicketNotification[]
   id          String    @id @default(cuid())
   societeId   String
   societe     Societe   @relation(fields: [societeId], references: [id])
@@ -608,4 +616,94 @@ model AccountingClientDocument {
   createdAt      DateTime @default(now())
 
   @@index([organizationId, societeId, createdAt])
+}
+
+// Additive support tables. No business record, scan or e-mail outbox is used as ticket storage.
+model WorkspaceSession {
+  digest String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String
+  organizationId String?
+  individual Boolean
+  expiresAt DateTime
+  @@index([expiresAt])
+  @@index([userId])
+}
+
+model DisplayPreference {
+  userId String @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pinned Boolean @default(false)
+  theme String @default("system")
+}
+
+model WorkspaceStyle {
+  companyId String @id
+  company Societe @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  secondary String
+}
+
+model SupportTicket {
+  number Int @id @default(autoincrement())
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  companyId String
+  company Societe @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  organizationId String?
+  title String
+  description String
+  severity String
+  status String @default("new")
+  page String
+  browser String
+  viewport String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  image TicketImage?
+  events TicketEvent[]
+  @@index([authorId, companyId, updatedAt])
+  @@index([status, updatedAt])
+}
+
+model TicketImage {
+  ticketNumber Int @id
+  ticket SupportTicket @relation(fields: [ticketNumber], references: [number], onDelete: Cascade)
+  content Bytes
+  mime String
+}
+
+model TicketEvent {
+  id String @id @default(cuid())
+  ticketNumber Int
+  ticket SupportTicket @relation(fields: [ticketNumber], references: [number], onDelete: Cascade)
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  support Boolean
+  kind String
+  body String
+  nonce String
+  fingerprint String
+  createdAt DateTime @default(now())
+  notification TicketNotification?
+  @@unique([actorId, nonce])
+  @@index([actorId, createdAt])
+  @@index([ticketNumber, createdAt])
+}
+
+model TicketNotification {
+  eventId String @id
+  event TicketEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  // NULL designates the private support inbox. Its sole reader is resolved on the server.
+  recipientId String?
+  recipient User? @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([recipientId, readAt, createdAt])
+}
+
+model SupportOwner {
+  singleton Int @id @default(1)
+  userId String @unique
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 }

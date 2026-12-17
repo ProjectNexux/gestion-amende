@@ -1,3 +1,5 @@
+import { DeliveryBadges } from "@/components/DeliveryBadges";
+import { deliveryStatus } from "@/lib/fine-delivery-status";
 import { TransmettreClientButton } from "@/components/TransmettreClientModal";
 import type { TransmissionClientInfo } from "@/app/courriers/actions";
 import { prisma } from "@/lib/prisma";
@@ -68,7 +70,7 @@ export default async function UrssafPage({
     .map(({ item, d }) => {
       const clientNom = d.transmission?.clientDetecte ?? d.societeConcernee ?? item.societe;
       const email = clientNom ? emailBySociete.get(clientNom) ?? null : null;
-      const transmissionStatut = deriveTransmissionStatut(d.transmission, email);
+      const transmissionStatut = deliveryStatus(item).sent ? "Envoyé" : deriveTransmissionStatut(d.transmission, email);
       return { item, d, transmissionStatut };
     })
     .filter(({ d, item, transmissionStatut }) => {
@@ -91,7 +93,7 @@ export default async function UrssafPage({
     total: rows.length,
     aVerifier: rows.filter(({ d }) => d.statut === "À vérifier").length,
     aTransmettre: rows.filter(({ transmissionStatut }) => transmissionStatut === "À transmettre").length,
-    pretEnvoye: rows.filter(({ transmissionStatut }) => transmissionStatut === "Prêt à envoyer" || transmissionStatut === "Envoyé").length,
+    transmis: rows.filter(({ transmissionStatut }) => transmissionStatut === "Envoyé").length,
     traite: rows.filter(({ d }) => (d.statut as string) === "Traité" || (d.statut as string) === "Archivé").length,
   };
 
@@ -108,7 +110,7 @@ export default async function UrssafPage({
         <StatCard label="Total URSSAF" value={stats.total} />
         <StatCard label="À vérifier" value={stats.aVerifier} tone="text-amber-600" />
         <StatCard label="À transmettre" value={stats.aTransmettre} tone="text-amber-600" />
-        <StatCard label="Prêt / envoyé" value={stats.pretEnvoye} tone="text-emerald-600" />
+        <StatCard label="Transmis" value={stats.transmis} tone="text-emerald-600" />
         <StatCard label="Traité / archivé" value={stats.traite} tone="text-slate-500" />
       </div>
 
@@ -142,7 +144,7 @@ export default async function UrssafPage({
           <option value="À vérifier">À vérifier</option>
           <option value="À transmettre">À transmettre</option>
           <option value="Prêt à envoyer">Prêt à envoyer</option>
-          <option value="Envoyé">Envoyé</option>
+          <option value="Envoyé">Transmis</option>
           <option value="Erreur d'envoi">Erreur d&apos;envoi</option>
         </select>
         <button className="rounded-md bg-[var(--color-brand)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--color-brand-dark)]">Filtrer</button>
@@ -152,7 +154,7 @@ export default async function UrssafPage({
       </form>
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Date</th>
@@ -168,16 +170,16 @@ export default async function UrssafPage({
           <tbody>
             {rows.map(({ item, d, transmissionStatut }) => (
               <tr key={item.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
-                <td className="p-3">{d.societeConcernee ?? item.societe}</td>
-                <td className="p-3 max-w-[220px] truncate" title={d.motif ?? ""}>{d.motif ?? "—"}</td>
-                <td className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : d.montantIncertain ? "À vérifier" : "—"}</td>
-                <td className="p-3">{d.echeance ?? "—"}</td>
-                <td className="p-3"><StatusBadge status={d.statut ?? "Nouveau"} /></td>
-                <td className="p-3"><Badge tone={transmissionTone(transmissionStatut)}>{transmissionStatut}</Badge></td>
-                <td className="p-3 text-right">
+                <td data-label="Date" className="p-3">{d.dateDocument ?? fmtDateTime(item.receivedAt)}</td>
+                <td data-label="Société concernée" data-heading="" className="p-3">{d.societeConcernee ?? item.societe}</td>
+                <td data-label="Motif" className="p-3 max-w-[220px] truncate" title={d.motif ?? ""}>{d.motif ?? "—"}</td>
+                <td data-label="Montant" className="p-3 text-right">{d.montant != null ? fmtMoney(d.montant) : d.montantIncertain ? "À vérifier" : "—"}</td>
+                <td data-label="Échéance" className="p-3">{d.echeance ?? "—"}</td>
+                <td data-label="Statut" className="p-3"><StatusBadge status={d.statut ?? "Nouveau"} /></td>
+                <td data-label="Transmission" className="p-3"><DeliveryBadges status={deliveryStatus(item)} />{transmissionStatut !== "Envoyé" && <div className="mt-1"><Badge tone={transmissionTone(transmissionStatut)}>{transmissionStatut}</Badge></div>}</td>
+                <td data-label="Actions" data-actions="" className="p-3 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
+                    {isAdmin && <TransmettreClientButton id={item.id} fileName={item.fileName} fileMime={item.fileMime} currentType={item.type} detectedSociete={item.societe} visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null} compact />}
                     <DocumentViewerTrigger
                       fileUrl={`/api/courriers/${item.id}`}
                       downloadUrl={`/api/courriers/${item.id}?download=1`}

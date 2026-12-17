@@ -57,6 +57,22 @@ export async function POST(req: NextRequest) {
   const buffer = Buffer.from(await file.arrayBuffer());
   const hash = fileHash(buffer);
 
+  const lot=formData.get("lot");
+  if((lot!=null||formData.has("pagePlan"))&&formData.get("previewConfirmed")!=="true"){
+    return NextResponse.json({error:"Validez la prévisualisation du lot avant import."},{status:400})
+  }
+  if(lot!=null&&(typeof lot!=="string"||!/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(lot)||!queueOnly||!await isAdminSession()))return NextResponse.json({error:"Lot invalide."},{status:400});
+  let preview:import("@/lib/centre/analyse").Insight[]=[]
+  const insights=formData.get("insights")
+  if(insights!=null){
+    try{
+      if(!lot||typeof insights!=="string"||insights.length>1800000)throw Error()
+      const org=await (await import("@/lib/org-scope")).requireOrganizationId()
+      preview=(await import("@/lib/centre/analyse")).readPreview(org,hash,JSON.parse(insights))
+      const count=mime==="application/pdf"?(await (await import("pdf-lib")).PDFDocument.load(buffer)).getPageCount():1
+      if(preview.length!==count)throw Error()
+    }catch{return NextResponse.json({error:"Analyse invalide. Relancez la prévisualisation."},{status:400})}
+  }
   let scan;
   try {
     // Duplicate signal #1 (cheapest, checked first — see spec §13): identical file already imported.
@@ -77,10 +93,44 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const plan = formData.get("pagePlan");
+    if (plan != null) {
+      if (!queueOnly || mime !== "application/pdf" || !userId || !(await isAdminSession()) || typeof plan !== "string" || plan.length > 5000) {
+        return NextResponse.json({error:"Import découpé non autorisé."},{status:403});
+      }
+      const {splitOriginal}=await import("@/lib/split-original");
+      const parts=await Promise.resolve().then(()=>splitOriginal(buffer,JSON.parse(plan))).catch(()=>null);
+      if(!parts)return NextResponse.json({error:"PDF non découpable (annotations, formulaire, taille ou pages). Aucun import. Vérifiez le fichier."},{status:400});
+      const {partAdvice}=await import("@/lib/centre/analyse")
+      const key="lot-"+(lot||crypto.randomUUID())+"-"+crypto.randomUUID();
+      const name=sanitizeFilename(file.name).slice(0,145);
+      const ids=await prisma.$transaction(async tx=>{
+        const archive=await tx.emailScan.create({data:{
+          societe,importedByUserId:userId,origine:"manuel",status:"bundle_original",messageId:key,
+          fileName:name,fileData:buffer,fileHash:hash,fileSize:buffer.length,fileMime:mime,parsedData:plan
+        },select:{id:true}});
+        const ids:string[]=[];
+        for(const part of parts){
+          const saved=await tx.emailScan.create({data:{
+            societe,importedByUserId:userId,origine:"manuel",status:"received",messageId:key+"-pages-"+part.from+"-"+part.to,
+            fileName:name.replace(/\.pdf$/i,"")+"-p"+part.from+"-"+part.to+".pdf",
+            fileData:part.data,fileHash:fileHash(part.data),fileSize:part.data.length,fileMime:mime,
+            parsedData:partAdvice(preview,part.from,part.to,JSON.parse(plan).order),
+            subject:"Original "+archive.id+" · pages "+part.from+" à "+part.to
+          },select:{id:true}});
+          ids.push(saved.id)
+        }
+        return ids;
+      },{timeout:60000});
+      if(temporaryPath)await removeUpload(temporaryPath).catch(()=>{});
+      after(async()=>{for(const id of ids)await processPendingEmailScans(id)});
+      return NextResponse.json({id:ids[0],parts:ids.length,status:"received"},{status:201});
+    }
+
     scan = await prisma.emailScan.create({
       data: {
         societe,
-        messageId: `manual-${hash.slice(0, 16)}-${Date.now()}`,
+        messageId: lot ? "lot-"+lot+"-"+crypto.randomUUID() : `manual-${hash.slice(0, 16)}-${Date.now()}`,
         fileName: sanitizeFilename(file.name || "document"),
         fileHash: hash,
         fileMime: mime,
@@ -89,9 +139,11 @@ export async function POST(req: NextRequest) {
         status: queueOnly ? "received" : "processing",
         origine: "manuel",
         importedByUserId: userId,
+        parsedData:preview.length?JSON.stringify({preview}):undefined,
       },
     });
-  } catch {
+  } catch (reason) {
+    if(reason && typeof reason==='object' && 'code' in reason && reason.code==='P2002')return NextResponse.json({error:'Doublon dans le lot ou document déjà enregistré. Aucun nouvel import pour ce fichier.'},{status:409});
     // Most likely a transient DB connectivity issue — surfaced as a clean JSON error instead of
     // letting Next's default error page (non-JSON) reach the client and break res.json().
     return NextResponse.json({ error: "Impossible de contacter la base de données. Réessayez dans quelques instants." }, { status: 503 });
@@ -126,7 +178,7 @@ export async function POST(req: NextRequest) {
     // Destinataire auto-detection (2026-09-02): scans the OCR text for a real mention of one of
     // the known sociétés' names so the document is filed under the correct client right away
     // instead of always defaulting to the uploader's own société. Admin-only (same list as above).
-    const candidates = isAdmin && societes.length ? await prisma.societe.findMany({ where: { nom: { in: societes }, isOrganizationHome: false, disabledAt: null, archivedAt: null }, select: { nom: true, siret: true, tradeName: true } }) : [];
+    const candidates = isAdmin && societes.length ? await prisma.societe.findMany({ where: { nom: { in: societes }, isOrganizationHome: false, disabledAt: null, archivedAt: null }, select: { nom: true, siret: true, siren:true, addressLine1:true, postalCode:true, tradeName: true } }) : [];
     const plate = classifyDocument(ocrText).type === "contravention" ? findImmat(ocrText) : undefined;
     const plateOwners = plate && candidates.length ? await prisma.vehicule.findMany({ where: { immatriculation: plate, societe: { in: candidates.map(candidate => candidate.nom) } }, select: { societe: true } }) : [];
     const recognition = recognizeScanSociete(ocrText, candidates, plateOwners.map(vehicle => vehicle.societe), scan.fileName);

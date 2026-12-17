@@ -53,7 +53,7 @@ export default async function VehiculesPage({ searchParams }: PageProps) {
       )}
 
       <div className="table-shell">
-        <table className="w-full text-sm">
+        <table className="ca-records w-full text-sm">
           <thead className="table-head">
             <tr>
               <th className="p-3 text-left">Société</th>
@@ -80,14 +80,14 @@ export default async function VehiculesPage({ searchParams }: PageProps) {
             )}
             {items.map((v) => (
               <tr key={v.id} className="table-row">
-                <td className="p-3 text-slate-700">{v.societe}</td>
-                <td className="p-3 font-mono text-xs text-slate-600">{v.code}</td>
-                <td className="p-3 font-medium text-slate-900">{v.immatriculation}</td>
-                <td className="p-3 text-slate-600">{v.marque} {v.modele}</td>
-                <td className="p-3 text-slate-600">{v.typeVehicule ?? "—"}</td>
-                <td className="p-3 text-slate-600">{v.service ?? "—"}</td>
-                <td className="p-3 text-slate-600">{v.statut}</td>
-                <td className="p-3 text-right">
+                <td data-label="Société" className="p-3 text-slate-700">{v.societe}</td>
+                <td data-label="Code" className="p-3 font-mono text-xs text-slate-600">{v.code}</td>
+                <td data-label="Immat." data-heading="" className="p-3 font-medium text-slate-900">{v.immatriculation}</td>
+                <td data-label="Marque / Modèle" className="p-3 text-slate-600">{v.marque} {v.modele}</td>
+                <td data-label="Type" className="p-3 text-slate-600">{v.typeVehicule ?? "—"}</td>
+                <td data-label="Service" className="p-3 text-slate-600">{v.service ?? "—"}</td>
+                <td data-label="Statut" className="p-3 text-slate-600">{v.statut}</td>
+                <td data-label="Actions" data-actions="" className="p-3 text-right">
                   <div className="flex items-center justify-end gap-3">
                     <Link href={`/vehicules/${v.id}`} className="text-xs font-medium text-brand-700 hover:underline">Voir / Modifier</Link>
                     <form action={deleteVehicule.bind(null, v.id)}>

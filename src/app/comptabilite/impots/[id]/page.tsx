@@ -63,7 +63,7 @@ export default async function ImpotDetailPage({ params }: { params: Promise<{ id
               fileMime={item.fileMime}
               currentType={item.type}
               detectedSociete={item.societe}
-              transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
+              visibleClient={item.visibleClient} societesDestinataires={item.societesDestinataires} transmission={(item.data as Record<string, unknown> | null)?.transmissionClient as TransmissionClientInfo | undefined ?? null}
             />
           )}
           <BackButton fallbackHref="/comptabilite/impots" label="Retour à la liste" className="btn-secondary" />

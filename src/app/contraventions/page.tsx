@@ -1,3 +1,4 @@
+import { isFineOverdue, parisDay } from "@/lib/dashboard-metrics";
 import { fineDeliveryStatus } from "@/lib/fine-delivery-status";
 import { FineListCard } from "@/components/FineListCard";
 import { prisma } from "@/lib/prisma";
@@ -27,8 +28,7 @@ export default async function ContraventionsListPage({
     ? rawView
     : "toutes";
 
-  // Filtre additionnel, composable avec `view` — utilisé par la carte "Dossiers prêts à envoyer"
-  // du tableau de bord (dossiers complets, jamais encore transmis au client).
+  const today = parisDay(new Date());
   const rawTransmis = Array.isArray(resolvedSearchParams.transmis) ? resolvedSearchParams.transmis[0] : resolvedSearchParams.transmis;
   const transmisFilter = rawTransmis === "non" ? "non" : null;
 
@@ -49,8 +49,7 @@ export default async function ContraventionsListPage({
       return item.statutPaiement === "En attente";
     }
     if (view === "en_retard") {
-      return item.statutPaiement !== "Payé" && item.dateLimitePaiement && 
-             new Date(item.dateLimitePaiement.split("/").reverse().join("-")) < new Date();
+      return isFineOverdue(item, today);
     }
     if (view === "terminees") {
       return item.statutPaiement === "Payé" && item.statutDenonciation === "Effectuée";
@@ -64,8 +63,7 @@ export default async function ContraventionsListPage({
     envoyees: items.filter(item => fineDeliveryStatus(item).sent).length,
     a_denoncer: items.filter((item) => item.statutDenonciation !== "Effectuée" && item.statutDenonciation !== "Non applicable").length,
     paiement_attente: items.filter((item) => item.statutPaiement === "En attente").length,
-    en_retard: items.filter((item) => item.statutPaiement !== "Payé" && item.dateLimitePaiement && 
-             new Date(item.dateLimitePaiement.split("/").reverse().join("-")) < new Date()).length,
+    en_retard: items.filter((item) => isFineOverdue(item, today)).length,
     terminees: items.filter((item) => item.statutPaiement === "Payé" && item.statutDenonciation === "Effectuée").length,
   };
 
@@ -99,8 +97,8 @@ export default async function ContraventionsListPage({
       <div className="space-y-1.5">
         <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1" aria-label="Suivi des transmissions">
           <FilterLink href="/contraventions?view=toutes" label="Toutes" count={counts.toutes} active={view === "toutes"} />
-          <FilterLink href="/contraventions?view=a_envoyer" label="À envoyer" count={counts.a_envoyer} active={view === "a_envoyer"} />
-          <FilterLink href="/contraventions?view=envoyees" label="Déjà envoyées" count={counts.envoyees} active={view === "envoyees"} />
+          <FilterLink href="/contraventions?view=a_envoyer" label="Non transmises" count={counts.a_envoyer} active={view === "a_envoyer"} />
+          <FilterLink href="/contraventions?view=envoyees" label="Transmises" count={counts.envoyees} active={view === "envoyees"} />
         </div>
         <details open={["a_denoncer", "paiement_attente", "en_retard", "terminees"].includes(view)} className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg px-1 text-xs font-medium text-slate-500 [&::-webkit-details-marker]:hidden">Autres filtres <span>{counts.en_retard > 0 ? `${counts.en_retard} en retard · ` : ""}<span aria-hidden="true">⌄</span></span></summary>
@@ -115,9 +113,9 @@ export default async function ContraventionsListPage({
 
       {filteredItems.length === 0 ? <EmptyState icon={FileWarning} title="Aucune contravention pour cette vue" description="Scannez un avis de contravention ou ajustez les filtres ci-dessus." action={{ label: "Scanner un document", href: "/contraventions/scan" }} /> : (
         <div className="grid min-w-0 gap-3 xl:grid-cols-2" aria-label="Liste des contraventions">
-          {filteredItems.map(c => <FineListCard key={c.id} fine={c} href={`/contraventions/${c.id}?from=${view}`} actions={isAdmin ? <form action={toggleVisibleClientAction.bind(null, c.id, !c.visibleClient)} className="min-w-0">
+          {filteredItems.map(c => <FineListCard key={c.id} fine={c} href={`/contraventions/${c.id}?from=${view}`} actions={isAdmin ? !c.visibleClient&&!fineDeliveryStatus(c).sent?<Link className="btn-secondary" href={`/contraventions/${c.id}`}>Vérifier avant transmission</Link>: <form action={toggleVisibleClientAction.bind(null, c.id, !c.visibleClient)} className="min-w-0">
             <button type="submit" aria-label={`${c.visibleClient ? "Masquer" : "Afficher"} le dossier ${c.numDossier} ${c.visibleClient ? "au" : "pour le"} client`} className={`btn-secondary min-h-11 w-full whitespace-normal text-center ${c.visibleClient ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "text-slate-600"}`}>
-              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${c.visibleClient ? "bg-emerald-500" : "bg-slate-400"}`} />{c.visibleClient ? "Visible au client" : "Masqué au client"}
+              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${c.visibleClient ? "bg-emerald-500" : "bg-slate-400"}`} />{c.visibleClient ? "Masquer du portail" : "Afficher sur le portail"}
             </button>
           </form> : undefined} />)}
         </div>

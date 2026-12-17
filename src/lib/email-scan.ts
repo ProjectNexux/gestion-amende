@@ -12,8 +12,8 @@ const ALLOWED_MIMES = new Set([
 ]);
 
 const MAX_FILE_SIZE = parseInt(process.env.SCAN_EMAIL_MAX_SIZE_MB ?? "25", 10) * 1024 * 1024;
-// Ignore images < 50Ko (signatures, logos)
-const MIN_IMAGE_SIZE = 50 * 1024;
+// Previously ignored images in the IMAP read-mail lookback must not be backfilled.
+const SMALL_IMAGE_ROLLOUT = Date.parse("2026-12-16T12:17:43Z");
 const PDF_SPLIT_ENABLED = process.env.SCAN_PDF_SPLIT_ENABLED !== "false";
 const PDF_SPLIT_MIN_PAGES = Math.max(2, parseInt(process.env.SCAN_PDF_SPLIT_MIN_PAGES ?? "3", 10));
 const PDF_SPLIT_MAX_CHUNKS = Math.max(2, parseInt(process.env.SCAN_PDF_SPLIT_MAX_CHUNKS ?? "12", 10));
@@ -27,11 +27,18 @@ type Attachment = {
   filename: string;
   contentType: string;
   content: Buffer;
+  embedded?: boolean;
   splitFromPage?: number;
   splitToPage?: number;
   splitIndex?: number;
   splitTotal?: number;
 };
+
+// Size alone cannot distinguish a scan from a signature. Keep attachments and
+// unnamed/ambiguous inline scans, including those referenced in the HTML body.
+export function isMailDecoration(att: Pick<Attachment,"filename"|"embedded">) {
+  return att.embedded === true && /(?:^|[-_. ])(?:logo|signature|spacer|pixel|banner|facebook|instagram|linkedin|twitter)\d*(?:[-_. ]|$)/i.test(att.filename);
+}
 
 type PageRange = { from: number; to: number };
 
@@ -256,16 +263,24 @@ export async function processEmailAttachments(opts: {
   from: string;
   to: string;
   subject: string;
+  previouslyReadAt?: Date;
   attachments: Attachment[];
 }): Promise<{ imported: number; skipped: number; errors: string[] }> {
   const { messageId, from, to, subject, attachments } = opts;
   const societe = await resolveSociete(to);
 
+  const owner=await prisma.societe.findUnique({where:{nom:societe},select:{organizationId:true}})
+  const sender=extractPrimaryEmail(from).trim().toLowerCase()
+  let profile:import("@/lib/centre/rules").Profile|undefined
+  try{
+    if(owner?.organizationId)profile=(await (await import("@/lib/centre/load")).scannerProfiles(owner.organizationId)).find(p=>p.email.trim().toLowerCase()===sender)
+  }catch{profile={name:"Contrôle manuel",email:sender,mode:"auto",size:4}}
   let imported = 0;
   let skipped = 0;
   const errors: string[] = [];
 
-  async function importOneAttachment(att: Attachment) {
+  const fileNames = new Set<string>();
+  async function importOneAttachment(att: Attachment, hold=false) {
     const realMime = detectMimeFromBytes(att.content);
     const effectiveMime = realMime ?? att.contentType;
 
@@ -274,9 +289,9 @@ export async function processEmailAttachments(opts: {
       return;
     }
 
-    if (effectiveMime.startsWith("image/") && att.content.length < MIN_IMAGE_SIZE) {
-      log(`Image ignorée (trop petite, probablement signature/logo): ${att.filename} [${att.content.length} octets]`);
-      return;
+    if (effectiveMime.startsWith("image/")) {
+      if (isMailDecoration(att)) return;
+      if (opts.previouslyReadAt && opts.previouslyReadAt.getTime() < SMALL_IMAGE_ROLLOUT && att.content.length < 50 * 1024) return;
     }
 
     if (att.content.length > MAX_FILE_SIZE) {
@@ -287,11 +302,15 @@ export async function processEmailAttachments(opts: {
     }
 
     const hash = fileHash(att.content);
+    // Two different pages from a scanner can both be named "scan.jpg".
+    const originalName = sanitizeFilename(att.filename || "scan");
+    const fileName = fileNames.has(originalName) ? hash.slice(0, 8) + "-" + originalName : originalName;
+    fileNames.add(originalName);
     const splitPart = att.splitFromPage && att.splitToPage ? `-p${att.splitFromPage}-${att.splitToPage}` : "";
     const messageKey = `${messageId}${splitPart}-${hash.slice(0, 8)}`;
 
     const existing = await prisma.emailScan.findFirst({
-      where: { OR: [{ fileHash: hash }, { messageId: messageKey }, { societe, fileName: sanitizeFilename(att.filename || "scan"), messageId: { startsWith: `${messageId}${splitPart}-` } }] },
+      where: { OR: [{ fileHash: hash }, { messageId: messageKey }, { societe, fileName, messageId: { startsWith: `${messageId}${splitPart}-` } }] },
       select: { id: true },
     });
 
@@ -307,12 +326,14 @@ export async function processEmailAttachments(opts: {
         messageId: messageKey,
         fromAddress: from,
         subject,
-        fileName: sanitizeFilename(att.filename || "scan"),
+        fileName,
         fileHash: hash,
         fileMime: effectiveMime,
         fileSize: att.content.length,
         fileData: att.content,
-        status: "received",
+        origine: "email",
+        status: hold ? "review_split" : "received",
+        ...(hold ? {parsedData: JSON.stringify({mailSplit:true, mode:profile?.mode??"auto",size:profile?.size??4})} : {}),
       },
     });
 
@@ -328,13 +349,11 @@ export async function processEmailAttachments(opts: {
     const effectiveMime = realMime ?? att.contentType;
 
     if (effectiveMime === "application/pdf") {
-      const split = await splitPdfAttachment(att);
-      if (split && split.length > 1) {
-        log(`PDF multi-pages découpé en ${split.length} bloc(s): ${att.filename}`);
-        for (const part of split) {
-          await importOneAttachment(part);
-        }
-        continue;
+      // Preserve the original and let the operator confirm any proposed cuts.
+      if(profile?.mode!=="unique"&&(profile||PDF_SPLIT_ENABLED)){
+        let multi=true
+        try{multi=(await PDFDocument.load(att.content,{updateMetadata:false})).getPageCount()>1}catch{}
+        if(multi){await importOneAttachment(att,true);continue}
       }
     }
 
@@ -404,7 +423,7 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
       const fetched = [];
       if (messageUids.length > 0) {
         for await (const msg of client.fetch(messageUids,
-          { envelope: true, source: true, flags: true }, { uid: true })) {
+          { envelope: true, source: true, flags: true, internalDate: true }, { uid: true })) {
           fetched.push(msg);
         }
       }
@@ -415,7 +434,7 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
           const source = msg.source;
           if (!source) continue;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const parsed = await (simpleParser as any)(source);
+          const parsed = await (simpleParser as any)(source, { skipImageLinks: true });
           const messageId = parsed.messageId ?? `imap-${msg.uid}`;
           const from = typeof parsed.from?.text === "string" ? parsed.from.text : "";
           const to = typeof parsed.to === "object" && parsed.to && "text" in parsed.to ? (parsed.to as { text: string }).text : (process.env.EMAIL_USER ?? "");
@@ -423,10 +442,11 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
 
           log(`Nouvel e-mail reçu de: ${from} — sujet: "${subject}"`);
 
-          const attachments: Attachment[] = (parsed.attachments ?? []).map((a: { filename?: string; contentType: string; content: Buffer }) => ({
+          const attachments: Attachment[] = (parsed.attachments ?? []).map((a: { filename?: string; contentType: string; content: Buffer; cid?: string; contentDisposition?: string }) => ({
             filename: a.filename ?? "attachment",
             contentType: a.contentType,
             content: a.content,
+            embedded: a.contentDisposition !== "attachment" && !!a.cid && typeof parsed.html === "string" && parsed.html.includes("cid:" + a.cid),
           }));
 
           if (attachments.length === 0) {
@@ -434,6 +454,7 @@ export async function fetchEmailsViaImap(): Promise<{ processed: number; errors:
           } else {
             const result = await processEmailAttachments({
               messageId,
+              previouslyReadAt: msg.flags?.has("\\Seen") && msg.internalDate instanceof Date ? msg.internalDate : undefined,
               from,
               to,
               subject,

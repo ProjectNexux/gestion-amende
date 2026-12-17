@@ -43,8 +43,8 @@ export default async function AdminClientsPage({
   // Documents/contraventions live on separate models keyed by société *nom* (not id) — one
   // grouped count query each instead of N+1 per row.
   const [courrierCounts, contraventionCounts] = await Promise.all([
-    prisma.courrier.groupBy({ by: ["societe"], _count: { _all: true } }),
-    prisma.contravention.groupBy({ by: ["societe"], _count: { _all: true } }),
+    prisma.courrier.groupBy({ by: ["societe"], where: { societe: { in: societes.map(c => c.nom) } }, _count: { _all: true } }),
+    prisma.contravention.groupBy({ by: ["societe"], where: { societe: { in: societes.map(c => c.nom) } }, _count: { _all: true } }),
   ]);
   const courrierCountByNom = new Map(courrierCounts.map((c) => [c.societe, c._count._all]));
   const contraventionCountByNom = new Map(contraventionCounts.map((c) => [c.societe, c._count._all]));

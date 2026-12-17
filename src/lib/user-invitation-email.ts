@@ -13,7 +13,7 @@ export async function sendUserInvitationEmail(opts: {
   isReset?: boolean;
 }) {
   const greeting = opts.prenom?.trim() ? `Bonjour ${opts.prenom.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "CoreAdmin";
   const loginUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://gestion-amende.vercel.app").replace(/\/$/, "") + "/login";
   const action = opts.isReset ? "réinitialiser votre mot de passe" : "créer votre mot de passe";
   const buttonLabel = opts.isReset ? "Réinitialiser mon mot de passe" : "Créer mon mot de passe";
@@ -67,6 +67,7 @@ export async function sendUserInvitationEmail(opts: {
  * Deliberately NEVER links directly to the file — only to /login, requiring authentication.
  */
 export async function sendDocumentTransmissionEmail(opts: {
+  grouped?:boolean;
   to: string;
   prenom?: string | null;
   societeName: string;
@@ -75,13 +76,13 @@ export async function sendDocumentTransmissionEmail(opts: {
   attachment?: MailAttachment;
 }) {
   const greeting = opts.prenom?.trim() ? `Bonjour ${opts.prenom.trim()},` : "Bonjour,";
-  const brand = process.env.NEXT_PUBLIC_APP_NAME ?? "AdminOptimove";
+  const brand = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "CoreAdmin";
   const loginUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://gestion-amende.vercel.app").replace(/\/$/, "") + "/login";
 
   const text = [
     greeting,
     "",
-    `Un nouveau document a été transmis à « ${opts.societeName} » : ${opts.titre}.`,
+    opts.grouped ? `Espace de ${opts.societeName} — ${opts.titre}.` : `Un nouveau document a été transmis à « ${opts.societeName} » : ${opts.titre}.`,
     opts.message ? `\nMessage : ${opts.message}` : "",
     opts.attachment ? "Une copie du document original est jointe à ce message." : "",
     "",
@@ -94,8 +95,8 @@ export async function sendDocumentTransmissionEmail(opts: {
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1e293b;">
       <p style="font-size: 15px;">${greeting}</p>
-      <p style="font-size: 15px;">Un nouveau document a été transmis à <strong>${escapeHtml(opts.societeName)}</strong> : <strong>${escapeHtml(opts.titre)}</strong>.</p>
-      ${opts.message ? `<p style="font-size: 14px; color: #334155; background:#f8fafc; border-radius:8px; padding:10px 14px;">${escapeHtml(opts.message)}</p>` : ""}
+      <p style="font-size: 15px;">${opts.grouped?"Espace de":"Un nouveau document a été transmis à"} <strong>${escapeHtml(opts.societeName)}</strong> : <strong>${escapeHtml(opts.titre)}</strong>.</p>
+      ${opts.message ? `<p style="font-size: 14px; color: #334155; white-space:pre-line; background:#f8fafc; border-radius:8px; padding:10px 14px;">${escapeHtml(opts.message)}</p>` : ""}
       ${opts.attachment ? `<p style="font-size: 14px;">Une copie du document original est jointe à ce message.</p>` : ""}
       <p style="text-align: center; margin: 28px 0;">
         <a href="${loginUrl}" style="display: inline-block; padding: 12px 20px; background: #2563eb; color: #fff; text-decoration: none; border-radius: 8px; font-weight: 600;">Consulter le document</a>
@@ -107,7 +108,7 @@ export async function sendDocumentTransmissionEmail(opts: {
 
   return sendMail({
     to: [opts.to],
-    subject: `Nouveau document transmis — ${opts.titre}`,
+    subject: opts.grouped ? opts.titre : `Nouveau document transmis — ${opts.titre}`,
     text,
     html,
     attachment: opts.attachment,

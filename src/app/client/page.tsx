@@ -1,4 +1,5 @@
 import { clientDocumentFilter } from "@/lib/client-document-access";
+import { clientDocumentName } from "@/lib/client-document-name";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { fmtMoney } from "@/lib/utils";
@@ -108,7 +109,7 @@ export default async function ClientDashboardPage() {
     const data = item.data as { statut?: string } | null;
     const statut = data && typeof data === "object" ? data.statut : undefined;
     if (statut && statut !== "Traité" && statut !== "Archivé") {
-      actionsAEffectuer.push({ id: item.id, label: item.fileName, action: "Consulter un document important", href: "/client/courriers" });
+      actionsAEffectuer.push({ id: item.id, label: clientDocumentName(item), action: "Consulter un document important", href: "/client/courriers" });
     }
   }
 
@@ -130,7 +131,7 @@ export default async function ClientDashboardPage() {
     })),
     ...courriers.map((c) => ({
       id: `d-${c.id}`,
-      label: c.fileName,
+      label: clientDocumentName(c),
       detail: `${courrierTypeLabel(c.type)} reçu(e)`,
       date: c.receivedAt,
       href: "/client/courriers",
@@ -153,7 +154,7 @@ export default async function ClientDashboardPage() {
     ...courriers.map((c) => ({
       id: c.id,
       kind: "courrier" as const,
-      label: c.fileName,
+      label: clientDocumentName(c),
       sousLabel: courrierTypeLabel(c.type),
       statut: null as string | null,
       echeance: null as string | null,
@@ -166,10 +167,10 @@ export default async function ClientDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-[20px] bg-gradient-to-br from-teal-600 to-slate-900 p-6 text-white shadow-card sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-[20px] bg-gradient-to-br from-teal-800 to-slate-900 p-6 text-white shadow-card sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-teal-200">Portail société</p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight">Bonjour {societe},</h1>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight">Bonjour {societe}</h1>
           <p className="mt-1 text-sm text-teal-50/90">
             Retrouvez vos documents, vos contraventions et les actions qui nécessitent votre attention.
           </p>
@@ -212,8 +213,8 @@ export default async function ClientDashboardPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-3 text-sm font-semibold text-slate-800">Documents récents</h2>
             {documentsRecents.length === 0 ? (
